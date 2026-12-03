@@ -1,4 +1,5 @@
 # NEEDHUB
+<<<<<<< HEAD
 
 NEEDHUB is an Odisha-focused marketplace for local product listings and services, with customer, provider, and administrator workflows.
 
@@ -44,3 +45,6 @@ that are not linked to bookings or included in provider ratings. Existing users 
 Configure Cloudinary and SMTP values in `backend/.env` to enable image uploads and reset emails.
 Configure public footer URLs, contact email, and credits using the `VITE_NEEDHUB_*` values in `frontend/.env`.
 For social sign-in, configure `GOOGLE_CLIENT_ID` and `FACEBOOK_APP_ID`/`FACEBOOK_APP_SECRET` in `backend/.env`, and matching `VITE_GOOGLE_CLIENT_ID` and `VITE_FACEBOOK_APP_ID` in `frontend/.env`. Add the frontend URL to each provider's OAuth app configuration. OAuth client IDs are public; keep the Facebook app secret only in the backend environment. Provider verification documents are stored as private Cloudinary assets and only shared with authorized administrators through five-minute signed download links. Do not request Aadhaar, PAN, or income documents.
+=======
+AI-Powered All-in-One Local Services Marketplace
+>>>>>>> 86f909c7ec22e4f91c42a3bab3ad1cb8a3b1aa11
