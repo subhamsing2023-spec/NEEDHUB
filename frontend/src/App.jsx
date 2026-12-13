@@ -3,26 +3,32 @@ import { Link, Navigate, Route, Routes, useLocation, useSearchParams } from 'rea
 import toast from 'react-hot-toast';
 import {
   BriefcaseBusiness, CalendarCheck, CheckCircle2, ClipboardList, Clock3,
-  MapPin, Search, ShieldCheck, UserRound, Users, Upload,
+  MapPin, Search, ShieldCheck, UserRound, Users,
 } from 'lucide-react';
 import api from './api';
 import useAuth from './context/useAuth';
 import DashboardHeaderComponent from './components/dashboard/DashboardHeader';
+import AnimatedCounter from './components/dashboard/AnimatedCounter';
 import QuickActions from './components/dashboard/QuickActions';
 import ServiceEditor from './components/dashboard/ServiceEditor';
 import AdminUsers from './components/dashboard/AdminUsers';
-import { CustomerDashboardLayout, ProviderDashboardLayout } from './components/dashboard/DashboardLayout';
+import { AdminDashboardLayout, CustomerDashboardLayout, ProviderDashboardLayout } from './components/dashboard/DashboardLayout';
 import { AdminCatalogueSection, AdminLocationsSection, UnavailableFeatureSection } from './components/dashboard/DashboardFeaturePages';
+import AdminBookingMonitor from './components/dashboard/AdminBookingMonitor';
+import BookingManagement from './components/dashboard/BookingManagement';
+import ProviderProfileCompletion from './components/dashboard/ProviderProfileCompletion';
+import {
+  DashboardMessageNotifications, MessagesSection,
+  ProviderLocationManager, TrackingSection,
+} from './components/dashboard/ChatTrackingSection';
 import { ProviderDetails, ServicesPage } from './pages/MarketplacePages';
 import { AuthPage, ForgotPasswordPage, ResetPasswordPage } from './pages/AuthPages';
-import ProviderRegistrationPage from './pages/ProviderRegistrationPage';
 import ProviderSearchPage from './pages/ProviderSearchPage';
 import Home from './pages/Home';
 import BrowsePage from './pages/BrowsePage';
 import FeedbackPage from './pages/FeedbackPage';
 import { AboutPage, CategoriesPage, ContactPage } from './pages/InfoPages';
 import ProfilePage from './components/profile/ProfilePage';
-import useOdishaLocations from './hooks/useOdishaLocations';
 import { clearRecentSearches, getRecentSearches } from './utils/recentSearches';
 import {
   CreateListingPage, EditListingPage, ListingDetailsPage, MyListingsPage,
@@ -81,9 +87,13 @@ function ProtectedDashboard({ role }) {
   if (sessionError) return <section className="dashboard-section dashboard-error" role="alert"><h2>Session could not be restored</h2><p>{sessionError}</p><button className="btn btn-soft" onClick={() => window.location.reload()}>Try again</button></section>;
   if (!user) return <Navigate to="/login" replace />;
   if (user.role !== role) return <Navigate to={`/dashboard/${user.role}`} replace />;
-  const Layout = role === 'customer' ? CustomerDashboardLayout : ProviderDashboardLayout;
+  const Layout = role === 'admin'
+    ? AdminDashboardLayout
+    : role === 'customer' ? CustomerDashboardLayout : ProviderDashboardLayout;
   return (
     <Layout selectedPage={selectedPage} onSelect={selectPage}>
+      {['customer', 'provider'].includes(role) && <DashboardMessageNotifications enabled={selectedPage !== 'Messages'} />}
+      {role === 'provider' && <ProviderLocationManager />}
       <DashboardContent role={role} selectedPage={selectedPage} onNavigate={selectPage} />
     </Layout>
   );
@@ -92,20 +102,6 @@ function ProtectedDashboard({ role }) {
 function ServicesRoute() {
   const { search } = useLocation();
   return <ServicesPage key={search} />;
-}
-
-function ProviderLocationFields({ profile }) {
-  const { districts, cities, loading, error } = useOdishaLocations();
-  const [district, setDistrict] = useState(profile?.district || '');
-  const [city, setCity] = useState(profile?.city || '');
-
-  return (
-    <>
-      <label>District<select name="district" required disabled={loading || Boolean(error)} value={district} onChange={(event) => { setDistrict(event.target.value); setCity(''); }}><option value="">Select Odisha district</option>{districts.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</select></label>
-      <label>City / town<select name="city" required disabled={loading || !district || Boolean(error)} value={city} onChange={(event) => setCity(event.target.value)}><option value="">Select city or town</option>{cities.filter((item) => item.district === district).map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</select></label>
-      {error && <span className="form-error" role="alert">{error}</span>}
-    </>
-  );
 }
 
 function DashboardContent({ role, selectedPage, onNavigate }) {
@@ -142,16 +138,17 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
       const [serviceForm, setServiceForm] = useState(emptyServiceForm);
       const [editingService, setEditingService] = useState(null);
       const [quoteForm, setQuoteForm] = useState({ bookingId: '', amount: '', description: '', estimatedDuration: '', validUntil: '' });
+      const [trackBookingId, setTrackBookingId] = useState('');
 
       useEffect(() => {
         const load = async () => {
           try {
             if (role === 'admin') {
-              const [dashboard, userResponse, pendingResponse, bookingResponse, reviewResponse, categoryResponse, complaintResponse, feedbackResponse, contactResponse] = await Promise.all([
-                api.get('/admin/dashboard'), api.get('/admin/users'), api.get('/admin/providers/pending'), api.get('/admin/bookings'), api.get('/admin/reviews'),
+              const [dashboard, userResponse, pendingResponse, reviewResponse, categoryResponse, complaintResponse, feedbackResponse, contactResponse] = await Promise.all([
+                api.get('/admin/dashboard'), api.get('/admin/users'), api.get('/admin/providers/pending'), api.get('/admin/reviews'),
                 api.get('/categories/admin/all'), api.get('/complaints/admin/all'), api.get('/feedback/admin/pending'), api.get('/contact/admin'),
               ]);
-              setAdmin(dashboard.data.data); setUsers(userResponse.data.data); setPending(pendingResponse.data.data); setBookings(bookingResponse.data.data); setAdminReviews(reviewResponse.data.data);
+              setAdmin(dashboard.data.data); setUsers(userResponse.data.data); setPending(pendingResponse.data.data); setAdminReviews(reviewResponse.data.data);
               setCategories(categoryResponse.data.data); setAdminComplaints(complaintResponse.data.data);
               setAdminFeedback(feedbackResponse.data.data); setContactMessages(contactResponse.data.data);
             } else {
@@ -186,6 +183,17 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
         load();
       }, [role, user?.id]);
 
+      useEffect(() => {
+        if (role === 'admin') return undefined;
+        const refreshBookings = () => {
+          api.get('/bookings/my')
+            .then(({ data }) => setBookings(data.data))
+            .catch((error) => toast.error(error.response?.data?.message || 'Booking updates could not be refreshed'));
+        };
+        window.addEventListener('needhub:booking-updated', refreshBookings);
+        return () => window.removeEventListener('needhub:booking-updated', refreshBookings);
+      }, [role, user?.id]);
+
       const createService = async (event) => {
         event.preventDefault();
         try {
@@ -211,14 +219,21 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
         try {
           const { data } = await api.post('/quotations', { ...quoteForm, amount: Number(quoteForm.amount), validUntil: new Date(quoteForm.validUntil).toISOString() });
           setQuotations((items) => [data.data, ...items]);
-          setBookings((items) => items.map((item) => item._id === quoteForm.bookingId ? { ...item, status: 'Quoted' } : item));
+          const { data: bookingsResponse } = await api.get('/bookings/my');
+          setBookings(bookingsResponse.data);
+          setQuoteForm({ bookingId: '', amount: '', description: '', estimatedDuration: '', validUntil: '' });
           toast.success('Quotation sent');
         } catch (error) { toast.error(error.response?.data?.message || 'Unable to send quotation'); }
       };
       const updateBooking = async (bookingId, status) => {
         try {
-          await api.patch(`/bookings/${bookingId}/status`, { status });
-          setBookings((items) => items.map((item) => item._id === bookingId ? { ...item, status } : item));
+          const { data } = await api.patch(`/bookings/${bookingId}/status`, { status });
+          setBookings((items) => items.map((item) => item._id === bookingId ? {
+            ...item,
+            status: data.data.status,
+            statusHistory: data.data.statusHistory,
+            arrivedAt: data.data.arrivedAt,
+          } : item));
           toast.success('Booking updated');
         }
         catch (error) { toast.error(error.response?.data?.message || 'Unable to update booking'); }
@@ -229,15 +244,18 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
           const quotation = quotations.find((item) => item._id === id);
           setQuotations((items) => items.map((item) => item._id === id ? { ...item, status } : item));
           if (quotation?.bookingId?._id) {
-            setBookings((items) => items.map((item) => item._id === quotation.bookingId._id ? { ...item, status: status === 'Accepted' ? 'Confirmed' : 'Rejected' } : item));
+            const { data: bookingsResponse } = await api.get('/bookings/my');
+            setBookings(bookingsResponse.data);
           }
           toast.success(`Quotation ${status.toLowerCase()}`);
         }
         catch (error) { toast.error(error.response?.data?.message || 'Unable to respond'); }
       };
       const verify = async (id, approved) => {
+        const reason = approved ? '' : window.prompt('Enter the reason for rejecting this provider:')?.trim();
+        if (!approved && !reason) return;
         try {
-          await api.patch(`/admin/providers/${id}/${approved ? 'verify' : 'reject'}`);
+          await api.patch(`/admin/providers/${id}/${approved ? 'verify' : 'reject'}`, approved ? {} : { reason });
           setPending((items) => items.filter((item) => item._id !== id));
           if (approved) setAdmin((current) => ({ ...current, pendingProviders: Math.max(0, current.pendingProviders - 1) }));
           toast.success(approved ? 'Provider verified' : 'Provider rejected');
@@ -262,8 +280,13 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
       };
       const cancelBooking = async (id) => {
         try {
-          await api.patch(`/bookings/${id}/cancel`);
-          setBookings((items) => items.map((item) => item._id === id ? { ...item, status: 'Cancelled' } : item));
+          const { data } = await api.patch(`/bookings/${id}/cancel`);
+          setBookings((items) => items.map((item) => item._id === id ? {
+            ...item,
+            status: data.data.status,
+            statusHistory: data.data.statusHistory,
+            arrivedAt: data.data.arrivedAt,
+          } : item));
           toast.success('Booking cancelled');
         } catch (error) { toast.error(error.response?.data?.message || 'Unable to cancel booking'); }
       };
@@ -297,39 +320,6 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
           toast.success('Review submitted');
         } catch (error) { toast.error(error.response?.data?.message || 'Unable to submit review'); }
       };
-      const saveProviderProfile = async (event, verification = false) => {
-        event.preventDefault();
-        const formElement = event.currentTarget.tagName === 'FORM' ? event.currentTarget : event.currentTarget.form;
-        const formData = new FormData(formElement);
-        const customServiceName = String(formData.get('customServiceName') || '').trim();
-        const payload = {
-          bio: formData.get('bio'),
-          experience: Number(formData.get('experience') || 0),
-          city: formData.get('city'),
-          district: formData.get('district'),
-          serviceAreas: String(formData.get('serviceAreas') || '').split(',').map((item) => item.trim()).filter(Boolean),
-          categories: String(formData.get('categories') || '').split(',').map((item) => item.trim()).filter(Boolean),
-          subcategory: formData.get('subcategory') || '',
-          skills: String(formData.get('skills') || '').split(',').map((item) => item.trim()).filter(Boolean),
-          workDescription: formData.get('workDescription') || formData.get('bio'),
-          serviceRadius: Number(formData.get('serviceRadius') || 10),
-          availability: formData.get('availability'),
-          pricing: {
-            visitingCharges: Number(formData.get('visitingCharges') || 0),
-            hourlyCharges: Number(formData.get('hourlyCharges') || 0),
-            dailyCharges: Number(formData.get('dailyCharges') || 0),
-            emergencyCharges: Number(formData.get('emergencyCharges') || 0),
-            customServiceCharges: customServiceName
-              ? [{ name: customServiceName, amount: Number(formData.get('customServiceAmount') || 0) }]
-              : providerProfile?.pricing?.customServiceCharges || [],
-          },
-        };
-        try {
-          const { data } = await api.post(verification ? '/providers/verification' : '/providers/profile', payload);
-          setProviderProfile(data.data);
-          toast.success(verification ? 'Verification submitted for review' : 'Provider profile saved');
-        } catch (error) { toast.error(error.response?.data?.message || 'Unable to save provider profile'); }
-      };
       const removeService = async (serviceId) => {
         try {
           await api.delete(`/services/${serviceId}`);
@@ -343,19 +333,6 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
           setServices((items) => items.map((item) => item._id === service._id ? data.data : item));
           toast.success(service.isActive ? 'Service paused' : 'Service published');
         } catch (error) { toast.error(error.response?.data?.message || 'Unable to update service availability'); }
-      };
-      const uploadVerificationDocuments = async (event) => {
-        event.preventDefault();
-        const files = event.currentTarget.elements.documents.files;
-        if (!files.length) return toast.error('Choose at least one document');
-        const formData = new FormData();
-        formData.append('verificationType', event.currentTarget.elements.verificationType.value);
-        Array.from(files).forEach((file) => formData.append('documents', file));
-        try {
-          const { data } = await api.post('/providers/verification/documents', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
-          setProviderProfile(data.data);
-          toast.success('Documents uploaded');
-        } catch (error) { toast.error(error.response?.data?.message || 'Document upload unavailable'); }
       };
       const saveAvailability = async (event) => {
         event.preventDefault();
@@ -422,7 +399,29 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
         </section>
       );
 
-      if (selectedPage === 'Notifications') return <UnavailableFeatureSection title="Notifications" message="Notifications are not available yet. No notification data is being generated." />;
+      if (['customer', 'provider'].includes(role) && selectedPage === 'Messages') return (
+        <>
+          <DashboardHeader title="Messages" subtitle="Private conversations connected to confirmed service bookings" />
+          <MessagesSection />
+        </>
+      );
+      if (['customer', 'provider'].includes(role) && selectedPage === 'Booking Tracking') return (
+        <>
+          <DashboardHeader title="Booking tracking" subtitle="See the latest provider location only while they choose to share it" />
+          <TrackingSection
+            role={role}
+            bookings={bookings}
+            initialBookingId={trackBookingId}
+            onStatusChange={(id, changes) => setBookings((items) => items.map((item) => item._id === id ? { ...item, ...changes } : item))}
+          />
+        </>
+      );
+      if (selectedPage === 'Notifications') return (
+        <>
+          <DashboardHeader title="Notifications" subtitle="Booking updates delivered to your account" />
+          <section className="dashboard-section"><p className="muted">Your latest notification history is open in the notification panel above.</p></section>
+        </>
+      );
       if (role === 'provider' && selectedPage === 'Earnings') return <UnavailableFeatureSection title="Earnings" message="NEEDHUB does not process payments yet, so there is no earnings data to display." />;
       if (role === 'customer' && selectedPage === 'Payments') return <UnavailableFeatureSection title="Payments" message="NEEDHUB does not process payments yet. No payment methods or transaction data are stored." />;
       if (role === 'admin' && selectedPage === 'Payments') return <UnavailableFeatureSection title="Payments" message="Payments are not enabled on NEEDHUB, and no payment data is being processed." />;
@@ -443,19 +442,14 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
       );
       if (role === 'provider' && selectedPage === 'Verification Status') return (
         <>
-          <DashboardHeader title="Verification status" subtitle="Submit documents for private NEEDHUB admin review" />
+          <DashboardHeader title="Verification status" subtitle="Track your document review and resubmit if changes are requested" />
           <section className="dashboard-section">
-            <div className="verification-status">Overall status: <strong>{providerProfile?.verificationStatus || 'Pending'}</strong></div>
+            <div className="verification-status">Overall status: <strong>{providerProfile?.verificationStatus === 'not_submitted' ? 'Not submitted' : providerProfile?.verificationStatus || 'Not submitted'}</strong></div>
             <div className="verification-check-grid">
-              {Object.entries(providerProfile?.verificationChecks || {}).map(([key, status]) => <div key={key}><strong>{key[0].toUpperCase() + key.slice(1)}</strong><span>{status}</span></div>)}
+              {['aadhaar', 'pan'].map((key) => <div key={key}><strong>{key.toUpperCase()}</strong><span>{providerProfile?.verificationChecks?.[key] || 'Not submitted'}</span></div>)}
             </div>
-            <p className="provider-form-note">Do not upload Aadhaar, PAN, or financial documents. Use a driving licence, passport, or voter ID for identity; a utility bill or rental agreement for address; and a work reference or certificate for experience.</p>
-            <form className="profile-upload verification-upload" onSubmit={uploadVerificationDocuments}>
-              <label>Verification type<select name="verificationType" required><option value="identity">Identity verification</option><option value="address">Address verification</option><option value="experience">Experience verification</option></select></label>
-              <label>Document files<input name="documents" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple required /></label>
-              <button className="btn btn-soft"><Upload /> Upload privately</button>
-            </form>
-            {providerProfile?.verificationStatus === 'Rejected' && <p className="form-error">Your verification was rejected. Contact NEEDHUB support before resubmitting.</p>}
+            {providerProfile?.verificationStatus === 'Rejected' && <p className="form-error">Reason: {providerProfile.verificationRejectionReason || 'Please review your profile and documents.'}</p>}
+            <button type="button" className="btn btn-primary" onClick={() => onNavigate('Profile Management')}>Manage documents and resubmit</button>
           </section>
         </>
       );
@@ -503,40 +497,13 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
         </>
       );
 
-      if (role === 'provider' && selectedPage === 'Profile Management') return (
-        <>
-          <DashboardHeader title="My professional profile" subtitle="Manage your services, service area, and pricing information" />
-          <section className="dashboard-section">
-            <div className="verification-status">Verification status: <strong>{providerProfile?.verificationStatus || 'Pending'}</strong></div>
-            <form className="profile-editor" onSubmit={(event) => saveProviderProfile(event)}>
-              <label>About your service<textarea name="bio" required minLength={10} defaultValue={providerProfile?.bio || ''} /></label>
-              <label>Work description<textarea name="workDescription" required minLength={20} maxLength={3000} defaultValue={providerProfile?.workDescription || providerProfile?.bio || ''} /></label>
-              <label>Years of experience<input name="experience" type="number" min="0" required defaultValue={providerProfile?.experience || 0} /></label>
-              <ProviderLocationFields profile={providerProfile} />
-              <label>Service areas (comma separated)<input name="serviceAreas" defaultValue={providerProfile?.serviceAreas?.join(', ') || ''} /></label>
-              <label>Categories (comma separated)<input name="categories" required defaultValue={providerProfile?.categories?.join(', ') || ''} placeholder="Home Services, Education, Vehicle Services" /></label>
-              <label>Subcategory<input name="subcategory" defaultValue={providerProfile?.subcategory || ''} /></label>
-              <label>Skills (comma separated)<input name="skills" defaultValue={providerProfile?.skills?.join(', ') || ''} /></label>
-              <label>Service radius in km<input name="serviceRadius" type="number" min="1" max="250" defaultValue={providerProfile?.serviceRadius || 10} /></label>
-              <label>Visiting charges<input name="visitingCharges" type="number" min="0" step="0.01" defaultValue={providerProfile?.pricing?.visitingCharges || 0} /></label>
-              <label>Hourly charges<input name="hourlyCharges" type="number" min="0" step="0.01" defaultValue={providerProfile?.pricing?.hourlyCharges || 0} /></label>
-              <label>Daily charges<input name="dailyCharges" type="number" min="0" step="0.01" defaultValue={providerProfile?.pricing?.dailyCharges || 0} /></label>
-              <label>Emergency charges<input name="emergencyCharges" type="number" min="0" step="0.01" defaultValue={providerProfile?.pricing?.emergencyCharges || 0} /></label>
-              <label>Custom service name<input name="customServiceName" maxLength={100} defaultValue={providerProfile?.pricing?.customServiceCharges?.[0]?.name || ''} /></label>
-              <label>Custom service charge<input name="customServiceAmount" type="number" min="0" step="0.01" defaultValue={providerProfile?.pricing?.customServiceCharges?.[0]?.amount || 0} /></label>
-              <label>Profile availability<select name="availability" defaultValue={providerProfile?.availability || 'Unconfirmed'}><option value="Available">Available</option><option value="Unavailable">Unavailable</option><option value="Unconfirmed">Availability not confirmed</option></select></label>
-              <div className="profile-actions"><button className="btn btn-soft" type="submit">Save profile</button><button className="btn btn-primary" type="button" onClick={(event) => saveProviderProfile(event, true)}>Submit for verification</button></div>
-            </form>
-            <p className="provider-form-note">Update personal contact details and profile photo from My Profile. Manage private documents under Verification Status.</p>
-          </section>
-        </>
-      );
+      if (role === 'provider' && selectedPage === 'Profile Management') return <ProviderProfileCompletion />;
 
       if (role === 'provider' && selectedPage === 'My Services') return (
         <>
           <DashboardHeader title="My services" subtitle="Services customers can discover and request" />
           <section className="dashboard-section">
-            {providerProfile?.verificationStatus === 'Verified'
+            {providerProfile?.isDiscoverable
               ? <ServiceEditor
                 form={serviceForm}
                 setForm={setServiceForm}
@@ -607,8 +574,8 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
         <>
           <DashboardHeader title={selectedPage === 'Overview' ? 'Admin overview' : selectedPage} subtitle="Platform performance and management" />
           {selectedPage === 'Users' && <section className="dashboard-section"><div className="section-title"><h2>Manage users</h2><span>{users.length} accounts</span></div><input className="dashboard-search" value={userSearch} onChange={(event) => setUserSearch(event.target.value)} placeholder="Search by name or email" /><AdminUsers users={users.filter((item) => `${item.name} ${item.email}`.toLowerCase().includes(userSearch.toLowerCase()))} onToggle={setUserActive} /></section>}
-          {selectedPage === 'Provider Verifications' && <section className="dashboard-section"><div className="section-title"><h2>Verification requests</h2><span>{pending.length} pending</span></div>{pending.length ? pending.map((item) => <div className="list-row" key={item._id}><div><strong>{item.userId?.name}</strong><small>{item.city || 'No city'} · {item.categories?.join(', ') || 'No categories'}</small><small>Identity: {item.verificationChecks?.identity || 'Not submitted'} · Address: {item.verificationChecks?.address || 'Not submitted'} · Experience: {item.verificationChecks?.experience || 'Not submitted'}</small><button className="text-button" onClick={() => loadVerificationDocuments(item._id)}>Load private verification documents</button>{verificationLinks[item._id]?.map((document, index) => <a key={`${document.verificationType}-${index}`} href={document.url} target="_blank" rel="noreferrer">Open {document.verificationType} document {index + 1}</a>)}</div><div className="admin-actions"><button className="btn btn-soft" onClick={() => verify(item._id, false)}>Reject</button><button className="btn btn-primary" onClick={() => verify(item._id, true)}>Verify</button></div></div>) : <div className="empty-inline">No providers are waiting for review.</div>}</section>}
-          {selectedPage === 'Bookings' && <section className="dashboard-section"><div className="section-title"><h2>All bookings</h2><span>{bookings.length} total</span></div>{bookings.length ? <div className="booking-list">{bookings.map((item) => <article key={item._id}><div><span className={`status ${item.status.toLowerCase().replace(' ', '-')}`}>{item.status}</span><h3>{item.serviceId?.title || 'Service booking'}</h3><p>{item.customerId?.name} · {item.description}</p><small>{item.providerId?.userId?.name || 'Provider'} · {item.location} · {new Date(item.preferredDate).toLocaleDateString()}</small></div></article>)}</div> : <div className="empty-inline">No bookings yet.</div>}</section>}
+          {selectedPage === 'Provider Verifications' && <section className="dashboard-section"><div className="section-title"><h2>Verification requests</h2><span>{pending.length} pending</span></div>{pending.length ? pending.map((item) => <div className="list-row" key={item._id}><div><strong>{item.userId?.name}</strong><small>{item.city || 'No city'} · {item.categories?.join(', ') || 'No categories'}</small><small>Aadhaar: {item.verificationChecks?.aadhaar || 'Not submitted'} · PAN: {item.verificationChecks?.pan || 'Not submitted'}</small><button className="text-button" onClick={() => loadVerificationDocuments(item._id)}>Load private verification documents</button>{verificationLinks[item._id]?.map((document, index) => <a key={`${document.verificationType}-${index}`} href={document.url} target="_blank" rel="noreferrer">Open {document.verificationType} document {index + 1}</a>)}</div><div className="admin-actions"><button className="btn btn-soft" onClick={() => verify(item._id, false)}>Reject</button><button className="btn btn-primary" onClick={() => verify(item._id, true)}>Approve</button></div></div>) : <div className="empty-inline">No providers are waiting for review.</div>}</section>}
+          {selectedPage === 'Bookings' && <AdminBookingMonitor categories={categories} />}
           {selectedPage === 'Reviews' && <section className="dashboard-section"><div className="section-title"><h2>Customer reviews</h2><span>{adminReviews.length} reviews</span></div>{adminReviews.length ? adminReviews.map((review) => <div className="list-row" key={review._id}><div><strong>{review.customerId?.name || 'Customer'} · {'★'.repeat(review.rating)}</strong><small>{review.comment}</small></div><small>{review.providerId?.userId?.name || 'Provider'}</small></div>) : <div className="empty-inline">No reviews yet.</div>}</section>}
           {selectedPage === 'Categories' && (
             <>
@@ -637,26 +604,50 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
           {selectedPage !== 'Overview' ? null : <>
           {selectedPage === 'Overview' && <QuickActions role={role} onNavigate={onNavigate} />}
           <div className="stat-grid">
-            {[['Total users', admin?.users, Users], ['Customers', admin?.customers, UserRound], ['Providers', admin?.providers, BriefcaseBusiness], ['Bookings', admin?.bookings, CalendarCheck], ['Pending verifications', admin?.pendingProviders, ShieldCheck], ['Completed', admin?.completedBookings, CheckCircle2]].map(([label, value, Icon]) => <article className="stat-card" key={label}><span><Icon /></span><div><small>{label}</small><strong>{value || 0}</strong></div></article>)}
+            {[['Total users', admin?.users, Users], ['Customers', admin?.customers, UserRound], ['Providers', admin?.providers, BriefcaseBusiness], ['Bookings', admin?.bookings, CalendarCheck], ['Pending verifications', admin?.pendingProviders, ShieldCheck], ['Completed', admin?.completedBookings, CheckCircle2]].map(([label, value, Icon]) => <article className="stat-card" key={label}><span><Icon /></span><div><small>{label}</small><AnimatedCounter value={value || 0} /></div></article>)}
           </div>
-          <section className="dashboard-section"><div className="section-title"><h2>Provider verifications</h2><span>{pending.length} pending</span></div>{pending.length ? pending.map((item) => <div className="list-row" key={item._id}><div><strong>{item.userId?.name}</strong><small>{item.city || 'No city'} • {item.categories?.join(', ') || 'No categories'}</small><button className="text-button" onClick={() => loadVerificationDocuments(item._id)}>Load private verification documents</button></div><div><button className="btn btn-soft" onClick={() => verify(item._id, false)}>Reject</button><button className="btn btn-primary" onClick={() => verify(item._id, true)}>Verify</button></div></div>) : <div className="empty-inline">No pending verifications</div>}</section>
+          <section className="dashboard-section"><div className="section-title"><h2>Provider verifications</h2><span>{pending.length} pending</span></div>{pending.length ? pending.map((item) => <div className="list-row" key={item._id}><div><strong>{item.userId?.name}</strong><small>{item.city || 'No city'} • {item.categories?.join(', ') || 'No categories'}</small><button className="text-button" onClick={() => loadVerificationDocuments(item._id)}>Load private verification documents</button></div><div><button className="btn btn-soft" onClick={() => verify(item._id, false)}>Reject</button><button className="btn btn-primary" onClick={() => verify(item._id, true)}>Approve</button></div></div>) : <div className="empty-inline">No pending verifications</div>}</section>
           <section className="dashboard-section"><div className="section-title"><h2>Recently added users</h2><button className="text-button" onClick={() => onNavigate('Users')}>Manage users</button></div><AdminUsers users={users.slice(0, 5)} onToggle={setUserActive} /></section>
           </>}
         </>
       );
 
-      const pendingBookings = bookings.filter((item) => item.status === 'Pending' || item.status === 'Quoted');
-      const visibleBookings = selectedPage === 'Booking History'
-        ? bookings.filter((item) => ['Completed', 'Cancelled', 'Rejected'].includes(item.status))
-        : selectedPage === 'My Bookings'
-          ? bookings.filter((item) => !['Completed', 'Cancelled', 'Rejected'].includes(item.status))
-          : selectedPage === 'Service Requests'
-            ? bookings.filter((item) => ['Pending', 'Quoted'].includes(item.status))
-            : selectedPage === 'Active Bookings'
-              ? bookings.filter((item) => ['Confirmed', 'In Progress'].includes(item.status))
-              : selectedPage === 'Completed Jobs'
-                ? bookings.filter((item) => item.status === 'Completed')
-                : bookings;
+      const pendingBookings = bookings.filter((item) => ['Requested', 'Pending'].includes(item.status));
+      const bookingPage = role === 'customer'
+        ? selectedPage === 'My Bookings'
+        : ['Service Requests', 'Active Bookings', 'Completed Jobs'].includes(selectedPage);
+      if (bookingPage) return (
+        <>
+          <DashboardHeader title={selectedPage} subtitle={role === 'provider' ? 'Review requests and follow each job through completion' : 'Follow each booking from request to completion'} />
+          {role === 'provider' && selectedPage === 'Service Requests' && pendingBookings.length > 0 && (
+            <section className="dashboard-section">
+              <div className="section-title"><h2>Send a quotation</h2><span>Optional price proposal for a new request</span></div>
+              <form className="inline-form" onSubmit={sendQuotation}>
+                <select required value={quoteForm.bookingId} onChange={(event) => setQuoteForm({ ...quoteForm, bookingId: event.target.value })}>
+                  <option value="">Select request</option>
+                  {pendingBookings.map((item) => <option value={item._id} key={item._id}>{item.description}</option>)}
+                </select>
+                <input required type="number" min="1" placeholder="Amount" value={quoteForm.amount} onChange={(event) => setQuoteForm({ ...quoteForm, amount: event.target.value })} />
+                <input required placeholder="Duration" value={quoteForm.estimatedDuration} onChange={(event) => setQuoteForm({ ...quoteForm, estimatedDuration: event.target.value })} />
+                <input required type="date" value={quoteForm.validUntil} onChange={(event) => setQuoteForm({ ...quoteForm, validUntil: event.target.value })} />
+                <input required placeholder="Quotation description" value={quoteForm.description} onChange={(event) => setQuoteForm({ ...quoteForm, description: event.target.value })} />
+                <button className="btn btn-primary">Send quotation</button>
+              </form>
+            </section>
+          )}
+          <BookingManagement
+            role={role}
+            selectedPage={selectedPage}
+            bookings={bookings}
+            quotations={quotations}
+            onUpdateStatus={updateBooking}
+            onCancel={cancelBooking}
+            onRespond={respond}
+            onTrack={(id) => { setTrackBookingId(id); onNavigate('Booking Tracking'); }}
+            onStatusChange={(id, changes) => setBookings((items) => items.map((item) => item._id === id ? { ...item, ...changes } : item))}
+          />
+        </>
+      );
       return (
         <>
           <DashboardHeader title={selectedPage === 'Overview' ? `Welcome back, ${user.name}` : selectedPage} subtitle={role === 'provider' ? 'Manage your services and customer requests' : 'Here is what is happening with your bookings'} />
@@ -664,8 +655,8 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
           <div className="stat-grid">
             {(role === 'provider'
               ? [['Total services', services.length, BriefcaseBusiness], ['Active services', services.filter((item) => item.isActive).length, CheckCircle2], ['Pending requests', pendingBookings.length, Clock3], ['Completed jobs', bookings.filter((item) => item.status === 'Completed').length, ClipboardList]]
-              : [['Total bookings', bookings.length, CalendarCheck], ['Pending', pendingBookings.length, Clock3], ['Confirmed', bookings.filter((item) => item.status === 'Confirmed').length, CheckCircle2], ['Completed', bookings.filter((item) => item.status === 'Completed').length, ClipboardList]]
-            ).map(([label, value, Icon]) => <article className="stat-card" key={label}><span><Icon /></span><div><small>{label}</small><strong>{value}</strong></div></article>)}
+              : [['Total bookings', bookings.length, CalendarCheck], ['Upcoming', bookings.filter((item) => ['Requested', 'Pending', 'Quoted', 'Accepted', 'Confirmed'].includes(item.status)).length, Clock3], ['Active', bookings.filter((item) => ['Provider On The Way', 'Arrived', 'Service Started', 'In Progress'].includes(item.status)).length, CheckCircle2], ['Completed', bookings.filter((item) => item.status === 'Completed').length, ClipboardList]]
+            ).map(([label, value, Icon]) => <article className="stat-card" key={label}><span><Icon /></span><div><small>{label}</small><AnimatedCounter value={value} /></div></article>)}
           </div>
           {selectedPage === 'Overview' && (
             <section className="dashboard-section">
@@ -674,7 +665,7 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
                 ? [...bookings].sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0)).slice(0, 4).map((booking) => (
                   <div className="list-row" key={booking._id}>
                     <div><strong>{booking.serviceId?.title || 'Service request'}</strong><small>{booking.description} · {new Date(booking.updatedAt || booking.createdAt).toLocaleDateString()}</small></div>
-                    <span className={`status ${booking.status.toLowerCase().replace(' ', '-')}`}>{booking.status}</span>
+                    <span className={`status ${booking.status.toLowerCase().replaceAll(' ', '-')}`}>{booking.status}</span>
                   </div>
                 ))
                 : <div className="empty-inline">No activity yet. Browse services to get started.</div>}
@@ -690,9 +681,15 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
               </section>
               <section className="dashboard-section dashboard-feature-notice">
                 <div className="section-title"><h2>Marketplace features</h2></div>
-                <p>Bookings, saved listings, reviews, and address management are available. Product orders, payment history, and notifications are not yet supported; no payments are being processed.</p>
+                <p>Bookings, saved listings, reviews, address management, and real-time booking notifications are available. Product orders and payment history are not yet supported; no payments are being processed.</p>
               </section>
             </>
+          )}
+          {role === 'provider' && selectedPage === 'Overview' && (
+            <section className="provider-welcome-card">
+              <div><span className="kicker">Welcome to NEEDHUB</span><h2>Let’s get your service profile ready, {user.name}.</h2><p>Your dashboard is available while review is pending. Complete your details and submit documents to start verification.</p></div>
+              <div className="provider-welcome-progress"><strong>{providerProfile?.profileCompletion?.percentage || 0}%</strong><span>profile complete</span><button className="btn btn-primary" onClick={() => onNavigate('Profile Management')}>Continue profile</button></div>
+            </section>
           )}
           {role === 'provider' && selectedPage === 'Overview' && (
             <section className="dashboard-section">
@@ -707,9 +704,8 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
                 : <div className="empty-inline">No listed services to report on yet.</div>}
             </section>
           )}
-          {role === 'provider' && selectedPage === 'Overview' && <section className="dashboard-section"><div className="section-title"><h2>Create a service</h2></div>{providerProfile?.verificationStatus === 'Verified' ? <ServiceEditor form={serviceForm} setForm={setServiceForm} categories={serviceCategories} onSubmit={createService} /> : <p className="muted">Complete your provider profile and get verified before listing services.</p>}</section>}
+          {role === 'provider' && selectedPage === 'Overview' && <section className="dashboard-section"><div className="section-title"><h2>Create a service</h2></div>{providerProfile?.isDiscoverable ? <ServiceEditor form={serviceForm} setForm={setServiceForm} categories={serviceCategories} onSubmit={createService} /> : <p className="muted">Your profile must be complete, verified, approved, and active before you can list services.</p>}</section>}
           {role === 'provider' && ['Overview', 'Service Requests'].includes(selectedPage) && pendingBookings.length > 0 && <section className="dashboard-section"><div className="section-title"><h2>Send a quotation</h2></div><form className="inline-form" onSubmit={sendQuotation}><select required value={quoteForm.bookingId} onChange={(e) => setQuoteForm({ ...quoteForm, bookingId: e.target.value })}><option value="">Select request</option>{pendingBookings.map((item) => <option value={item._id} key={item._id}>{item.description}</option>)}</select><input required type="number" min="1" placeholder="Amount" value={quoteForm.amount} onChange={(e) => setQuoteForm({ ...quoteForm, amount: e.target.value })} /><input required placeholder="Duration" value={quoteForm.estimatedDuration} onChange={(e) => setQuoteForm({ ...quoteForm, estimatedDuration: e.target.value })} /><input required type="date" value={quoteForm.validUntil} onChange={(e) => setQuoteForm({ ...quoteForm, validUntil: e.target.value })} /><input required placeholder="Quotation description" value={quoteForm.description} onChange={(e) => setQuoteForm({ ...quoteForm, description: e.target.value })} /><button className="btn btn-primary">Send quotation</button></form></section>}
-          <section className="dashboard-section"><div className="section-title"><h2>{role === 'provider' ? 'Service requests and bookings' : 'Your bookings'}</h2><Link to="/services">Explore services</Link></div>{visibleBookings.length ? <div className="booking-list">{visibleBookings.map((item) => <article key={item._id}><div><span className={`status ${item.status.toLowerCase().replace(' ', '-')}`}>{item.status}</span><h3>{item.serviceId?.title || 'Service booking'}</h3><p>{item.description}</p><small><MapPin /> {item.location} • {new Date(item.preferredDate).toLocaleDateString()}</small></div>{role === 'provider' && item.status === 'Pending' && <button className="btn btn-soft" onClick={() => updateBooking(item._id, 'Rejected')}>Reject request</button>}{role === 'provider' && item.status === 'Confirmed' && <button className="btn btn-soft" onClick={() => updateBooking(item._id, 'In Progress')}>Start service</button>}{role === 'provider' && item.status === 'In Progress' && <button className="btn btn-primary" onClick={() => updateBooking(item._id, 'Completed')}>Mark completed</button>}{role === 'customer' && ['Pending', 'Quoted', 'Confirmed'].includes(item.status) && <button className="btn btn-soft" onClick={() => cancelBooking(item._id)}>Cancel booking</button>}{role === 'customer' && quotations.find((quote) => quote.bookingId?._id === item._id)?.status === 'Pending' && <div className="quote-actions"><button className="btn btn-soft" onClick={() => respond(quotations.find((quote) => quote.bookingId?._id === item._id)._id, 'Rejected')}>Reject</button><button className="btn btn-primary" onClick={() => respond(quotations.find((quote) => quote.bookingId?._id === item._id)._id, 'Accepted')}>Accept</button></div>}</article>)}</div> : <div className="empty-inline">No bookings yet</div>}</section>
         </>
       );
     }
@@ -742,9 +738,9 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
           <Route path="/provider/:id" element={<ProviderDetails />} />
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/customer/login" element={<AuthPage mode="login" expectedRole="customer" />} />
-          <Route path="/provider/login" element={<AuthPage mode="login" expectedRole="provider" allowSocial={false} />} />
+          <Route path="/provider/login" element={<AuthPage mode="login" expectedRole="provider" />} />
           <Route path="/register" element={<AuthPage mode="register" />} />
-          <Route path="/provider/register" element={<ProviderRegistrationPage />} />
+          <Route path="/provider/register" element={<AuthPage mode="register" expectedRole="provider" />} />
           <Route path="/providers/search" element={<ProviderSearchPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />

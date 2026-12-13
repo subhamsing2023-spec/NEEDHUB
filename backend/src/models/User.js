@@ -6,7 +6,7 @@ const userSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   phone: { type: String, trim: true, default: '' },
   password: { type: String, minlength: 8, select: false },
-  role: { type: String, enum: ['customer', 'provider', 'admin'], default: 'customer' },
+  role: { type: String, enum: ['customer', 'provider', 'serviceProvider', 'admin'], default: 'customer' },
   authProvider: { type: String, enum: ['password', 'google', 'facebook'], default: 'password' },
   oauthSubject: { type: String, select: false },
   profileImage: { type: String, default: '' },

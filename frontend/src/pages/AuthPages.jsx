@@ -1,9 +1,11 @@
 import { useCallback, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { BriefcaseBusiness, UserRound } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../api';
 import useAuth from '../context/useAuth';
 import CustomerOAuthButtons from '../components/common/CustomerOAuthButtons';
+import ProviderRegistrationForm from './ProviderRegistrationPage';
 
 function getAuthErrorMessage(error) {
   if (!error.response) {
@@ -20,17 +22,20 @@ function getAuthErrorMessage(error) {
   return error.response.data?.message || 'Unable to continue';
 }
 
-export function AuthPage({ mode, allowSocial = true, expectedRole }) {
+export function AuthPage({ mode, expectedRole }) {
   const { register, login, user } = useAuth();
   const [form, setForm] = useState({ name: '', email: '', phone: '', password: '', confirmPassword: '', termsAccepted: false });
   const [showPassword, setShowPassword] = useState(false);
+  const [role, setRole] = useState(expectedRole || 'customer');
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
   const completeOAuthSignIn = useCallback(() => navigate('/dashboard/customer'), [navigate]);
 
   if (user) return <Navigate to={`/dashboard/${user.role}`} replace />;
-  const update = (event) => setForm({ ...form, [event.target.name]: event.target.type === 'checkbox' ? event.target.checked : event.target.value });
-  const submit = async (event) => {
+  const update = (event) => setForm((current) => ({ ...current, [event.target.name]: event.target.type === 'checkbox' ? event.target.checked : event.target.value }));
+  const submitCustomerForm = async (event) => {
     event.preventDefault();
+    setSubmitting(true);
     try {
       if (mode === 'register') {
         if (form.password !== form.confirmPassword) throw new Error('Passwords do not match');
@@ -39,39 +44,58 @@ export function AuthPage({ mode, allowSocial = true, expectedRole }) {
         toast.success('Account created');
         navigate(`/dashboard/${account.role}`);
       } else {
-        const account = await login(form.email, form.password, expectedRole);
+        const account = await login(form.email, form.password, role);
         toast.success('Welcome back');
         navigate(`/dashboard/${account.role}`);
       }
     } catch (error) {
       toast.error(getAuthErrorMessage(error));
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
-    <main className="auth-page">
+    <main className={`auth-page${mode === 'register' ? ' auth-registration-page' : ''}`}>
       <Link className="brand auth-brand" to="/"><span>NEED</span>HUB</Link>
-      <form className="auth-card" onSubmit={submit}>
+      <section className={`auth-card${mode === 'register' && role === 'provider' ? ' provider-registration-card' : mode === 'register' ? ' auth-customer-registration-card' : ''}`}>
         <h1>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h1>
-        <p>{mode === 'login' ? 'Sign in to manage your NEEDHUB services.' : 'Create a customer account to book trusted local services.'}</p>
-        {mode === 'register' && <label>Full name<input name="name" value={form.name} onChange={update} required /></label>}
-        <label>{mode === 'login' ? 'Email or phone number' : 'Email address'}<input type={mode === 'login' ? 'text' : 'email'} name="email" value={form.email} onChange={update} required /></label>
-        {mode === 'register' && <label>Phone number<input name="phone" value={form.phone} onChange={update} required /></label>}
-        <label>Password<div className="password-field"><input type={showPassword ? 'text' : 'password'} name="password" value={form.password} onChange={update} minLength={8} required /><button type="button" onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Hide' : 'Show'}</button></div></label>
-        {mode === 'register' && (
-          <>
-            <label>Confirm password<input type="password" name="confirmPassword" value={form.confirmPassword} onChange={update} minLength={8} required /></label>
-            <label className="checkbox"><input type="checkbox" name="termsAccepted" checked={form.termsAccepted} onChange={update} /> I agree to the Terms and Privacy Policy</label>
-          </>
-        )}
-        {mode === 'login' && <div className="auth-options"><Link to="/forgot-password">Forgot password?</Link></div>}
-        <button className="btn btn-primary auth-submit" type="submit">{mode === 'login' ? 'Sign in' : 'Create account'}</button>
-        {allowSocial && <CustomerOAuthButtons onAuthenticated={completeOAuthSignIn} />}
-        <small className="auth-switch">{mode === 'login' ? <>New to NEEDHUB? <Link to={expectedRole === 'provider' ? '/provider/register' : '/register'}>Create account</Link></> : <>Already have an account? <Link to={expectedRole === 'provider' ? '/provider/login' : '/customer/login'}>Sign in</Link></>}</small>
-        {expectedRole === 'provider'
-          ? <small className="auth-switch">Need a customer account? <Link to="/customer/login">Customer sign in</Link></small>
-          : <small className="auth-switch">Offering services? <Link to="/provider/register">Register as a provider</Link> · <Link to="/provider/login">Provider sign in</Link></small>}
-      </form>
+        <p>{mode === 'login'
+          ? 'Sign in to manage your NEEDHUB services.'
+          : role === 'provider'
+            ? 'Create your account now. Complete your professional profile and verification from your dashboard.'
+            : 'Create a customer account to book trusted local services.'}</p>
+        <div className="auth-role-selector" role="group" aria-label="Choose account type">
+          <button type="button" className={role === 'customer' ? 'active' : ''} aria-pressed={role === 'customer'} disabled={submitting} onClick={() => setRole('customer')}>
+            <UserRound aria-hidden="true" /> Customer
+          </button>
+          <button type="button" className={role === 'provider' ? 'active' : ''} aria-pressed={role === 'provider'} disabled={submitting} onClick={() => setRole('provider')}>
+            <BriefcaseBusiness aria-hidden="true" /> Service Provider
+          </button>
+        </div>
+        {mode === 'register' && role === 'provider'
+          ? <ProviderRegistrationForm onSubmittingChange={setSubmitting} />
+          : (
+            <form className="auth-role-panel" key={`${mode}-${role}`} onSubmit={submitCustomerForm}>
+              {mode === 'register' && <label htmlFor="customer-name">Full name<input id="customer-name" name="name" autoComplete="name" value={form.name} onChange={update} required /></label>}
+              <label htmlFor="auth-email">{mode === 'login' ? 'Email or phone number' : 'Email address'}<input id="auth-email" type={mode === 'login' ? 'text' : 'email'} name="email" autoComplete={mode === 'login' ? 'username' : 'email'} value={form.email} onChange={update} required /></label>
+              {mode === 'register' && <label htmlFor="customer-phone">Phone number<input id="customer-phone" type="tel" name="phone" autoComplete="tel" value={form.phone} onChange={update} required /></label>}
+              <label htmlFor="auth-password">Password<div className="password-field"><input id="auth-password" type={showPassword ? 'text' : 'password'} name="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={form.password} onChange={update} minLength={8} required /><button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Hide' : 'Show'}</button></div></label>
+              {mode === 'register' && (
+                <>
+                  <label htmlFor="auth-confirm-password">Confirm password<input id="auth-confirm-password" type="password" name="confirmPassword" autoComplete="new-password" value={form.confirmPassword} onChange={update} minLength={8} required /></label>
+                  <label className="checkbox"><input type="checkbox" name="termsAccepted" checked={form.termsAccepted} onChange={update} required /> I agree to the NEEDHUB Terms &amp; Conditions.</label>
+                </>
+              )}
+              {mode === 'login' && <div className="auth-options"><Link to="/forgot-password">Forgot password?</Link></div>}
+              <button className="btn btn-primary auth-submit" type="submit" disabled={submitting}>{submitting ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</button>
+              {role === 'customer' && <CustomerOAuthButtons onAuthenticated={completeOAuthSignIn} />}
+              <small className="auth-switch">{mode === 'login'
+                ? <>New to NEEDHUB? <Link to={role === 'provider' ? '/provider/register' : '/register'}>Create account</Link></>
+                : <>Already have an account? <Link to={role === 'provider' ? '/provider/login' : '/customer/login'}>Sign in</Link></>}</small>
+            </form>
+          )}
+      </section>
     </main>
   );
 }

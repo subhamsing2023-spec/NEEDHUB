@@ -1,34 +1,40 @@
 import { useEffect, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '../api';
 import useAuth from '../context/useAuth';
-import useOdishaLocations from '../hooks/useOdishaLocations';
 
-const initialPricing = {
-  visitingCharges: '',
-  hourlyCharges: '',
-  dailyCharges: '',
-  emergencyCharges: '',
-};
+const initialForm = { name: '', dateOfBirth: '', email: '', phone: '', password: '', category: '', termsAccepted: false };
+const phonePattern = /^\+?[0-9()\-\s]{7,20}$/;
+const maximumBirthDate = (() => {
+  const date = new Date();
+  date.setFullYear(date.getFullYear() - 18);
+  return date.toISOString().slice(0, 10);
+})();
 
-function imageFilesAreValid(files) {
-  return Array.from(files).every((file) => (
-    ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) && file.size <= 5 * 1024 * 1024
-  ));
+function isValidPhone(value) {
+  const digits = value.replace(/\D/g, '').length;
+  return phonePattern.test(value.trim()) && digits >= 7 && digits <= 15;
 }
 
-export default function ProviderRegistrationPage() {
-  const { user, registerProvider, setUser } = useAuth();
+function isAdultDate(value) {
+  if (!value) return false;
+  const date = new Date(`${value}T00:00:00`);
+  const minimumDate = new Date();
+  minimumDate.setHours(0, 0, 0, 0);
+  minimumDate.setFullYear(minimumDate.getFullYear() - 18);
+  return !Number.isNaN(date.getTime()) && date <= minimumDate;
+}
+
+export default function ProviderRegistrationForm({ onSubmittingChange }) {
+  const { registerProvider } = useAuth();
   const navigate = useNavigate();
-  const { districts, cities, loading: locationsLoading, error: locationsError } = useOdishaLocations();
+  const [form, setForm] = useState(initialForm);
   const [categories, setCategories] = useState([]);
   const [categoryError, setCategoryError] = useState('');
-  const [homeDistrict, setHomeDistrict] = useState('');
-  const [homeCity, setHomeCity] = useState('');
-  const [serviceDistrict, setServiceDistrict] = useState('');
-  const [serviceCity, setServiceCity] = useState('');
-  const [pricing, setPricing] = useState(initialPricing);
+  const [touched, setTouched] = useState({});
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -41,140 +47,89 @@ export default function ProviderRegistrationPage() {
     return () => { active = false; };
   }, []);
 
-  if (user) return <Navigate to={`/dashboard/${user.role}`} replace />;
-
+  const errors = {
+    name: form.name.trim().length < 2 ? 'Enter your full name.' : '',
+    dateOfBirth: isAdultDate(form.dateOfBirth) ? '' : 'You must be at least 18 years old.',
+    email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim()) ? '' : 'Enter a valid email address.',
+    phone: isValidPhone(form.phone) ? '' : 'Enter a valid phone number.',
+    password: form.password.length >= 8 && form.password.length <= 128 ? '' : 'Password must be 8–128 characters.',
+    category: form.category ? '' : 'Choose a service category.',
+  };
+  const isValid = Object.values(errors).every((message) => !message)
+    && Boolean(form.category)
+    && form.termsAccepted
+    && !categoryError;
+  const update = (event) => {
+    const { name, value, checked, type } = event.target;
+    setForm((current) => ({ ...current, [name]: type === 'checkbox' ? checked : value }));
+  };
+  const showError = (name) => touched[name] && errors[name];
   const submit = async (event) => {
     event.preventDefault();
-    const form = event.currentTarget;
-    const formData = new FormData(form);
-    const skills = String(formData.get('skills') || '').split(',').map((skill) => skill.trim()).filter(Boolean);
-    const customServiceName = String(formData.get('customServiceName') || '').trim();
-    const customServiceAmount = Number(formData.get('customServiceAmount') || 0);
-    const profilePhoto = form.elements.profilePhoto.files[0];
-    const workPhotos = form.elements.previousWorkPhotos.files;
-    if (!skills.length) return toast.error('Add at least one professional skill');
-    if (profilePhoto && !imageFilesAreValid([profilePhoto])) return toast.error('Profile photo must be JPEG, PNG, or WebP under 5 MB');
-    if (workPhotos.length > 5 || !imageFilesAreValid(workPhotos)) return toast.error('Choose up to five JPEG, PNG, or WebP work photos under 5 MB each');
-
-    const payload = {
-      name: formData.get('name'),
-      dateOfBirth: formData.get('dateOfBirth'),
-      phone: formData.get('phone'),
-      email: formData.get('email'),
-      password: formData.get('password'),
-      address: {
-        street: formData.get('street'),
-        locality: formData.get('locality'),
-        city: homeCity,
-        district: homeDistrict,
-        state: 'Odisha',
-        pinCode: formData.get('pinCode'),
-      },
-      category: formData.get('category'),
-      subcategory: formData.get('subcategory'),
-      skills,
-      experience: Number(formData.get('experience')),
-      workDescription: formData.get('workDescription'),
-      city: serviceCity,
-      district: serviceDistrict,
-      serviceRadius: Number(formData.get('serviceRadius')),
-      pricing: {
-        ...Object.fromEntries(Object.entries(pricing).map(([key, value]) => [key, Number(value || 0)])),
-        customServiceCharges: customServiceName ? [{ name: customServiceName, amount: customServiceAmount }] : [],
-      },
-      termsAccepted: formData.get('termsAccepted') === 'on',
-    };
-
+    setTouched(Object.fromEntries(Object.keys(errors).map((key) => [key, true])));
+    if (!isValid) return;
     setSubmitting(true);
+    onSubmittingChange(true);
     try {
-      await registerProvider(payload);
-      const uploadErrors = [];
-      if (profilePhoto) {
-        const photo = new FormData();
-        photo.append('image', profilePhoto);
-        try {
-          const { data } = await api.post('/users/profile/image', photo);
-          setUser((current) => ({ ...current, profileImage: data.data.profileImage }));
-        } catch (error) {
-          uploadErrors.push(error.response?.data?.message || 'Profile photo upload failed');
-        }
-      }
-      if (workPhotos.length) {
-        const photos = new FormData();
-        Array.from(workPhotos).forEach((file) => photos.append('images', file));
-        try {
-          await api.post('/providers/portfolio/images', photos);
-        } catch (error) {
-          uploadErrors.push(error.response?.data?.message || 'Work photo upload failed');
-        }
-      }
-      if (uploadErrors.length) toast.error(`Registration submitted. ${uploadErrors.join('; ')}. Add these later from your profile.`);
-      else toast.success('Provider registration submitted. Complete verification from your dashboard.');
+      await registerProvider({
+        name: form.name.trim(),
+        dateOfBirth: form.dateOfBirth,
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        password: form.password,
+        category: form.category,
+        termsAccepted: form.termsAccepted,
+      });
+      toast.success('Welcome to NEEDHUB. Complete your provider profile from the dashboard.');
       navigate('/dashboard/provider');
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to submit provider registration');
+      toast.error(error.response?.data?.message || 'Unable to create your provider account');
     } finally {
       setSubmitting(false);
+      onSubmittingChange(false);
     }
   };
 
   return (
-    <main className="auth-page provider-registration-page">
-      <Link className="brand auth-brand" to="/"><span>NEED</span>HUB</Link>
-      <form className="auth-card provider-registration-card" onSubmit={submit}>
-        <h1>Join as a service provider</h1>
-        <p>Set up your professional account. Your profile remains pending until NEEDHUB admin review.</p>
-
-        <h2>Personal information</h2>
-        <div className="provider-form-grid">
-          <label>Full name<input name="name" required minLength={2} maxLength={80} /></label>
-          <label>Date of birth<input name="dateOfBirth" type="date" required /></label>
-          <label>Phone<input name="phone" type="tel" required minLength={7} maxLength={20} autoComplete="tel" /></label>
-          <label>Email<input name="email" type="email" required maxLength={254} autoComplete="email" /></label>
-          <label>Password<input name="password" type="password" required minLength={8} maxLength={128} autoComplete="new-password" /></label>
-          <label>Profile photo<input name="profilePhoto" type="file" accept="image/jpeg,image/png,image/webp" /></label>
-          <label>Street address<input name="street" required minLength={3} maxLength={160} /></label>
-          <label>Locality / area<input name="locality" maxLength={120} /></label>
-          <label>Home district<select required disabled={locationsLoading || Boolean(locationsError)} value={homeDistrict} onChange={(event) => { setHomeDistrict(event.target.value); setHomeCity(''); }}><option value="">Select district</option>{districts.map((district) => <option key={district.name} value={district.name}>{district.name}</option>)}</select></label>
-          <label>Home city<select required disabled={!homeDistrict || locationsLoading || Boolean(locationsError)} value={homeCity} onChange={(event) => setHomeCity(event.target.value)}><option value="">Select city</option>{cities.filter((city) => city.district === homeDistrict).map((city) => <option key={city.name} value={city.name}>{city.name}</option>)}</select></label>
-          <label>Odisha PIN code<input name="pinCode" required pattern="7[5-7][0-9]{4}" maxLength={6} /></label>
-        </div>
-        <p className="provider-form-note">Location details are limited to Odisha, matching the current marketplace coverage.</p>
-
-        <h2>Professional information</h2>
-        {categoryError && <p className="form-error" role="alert">{categoryError}</p>}
-        <div className="provider-form-grid">
-          <label>Service category<select name="category" required disabled={!categories.length}><option value="">Select a category</option>{categories.map((category) => <option key={category._id} value={category.name}>{category.name}</option>)}</select></label>
-          <label>Subcategory<input name="subcategory" required maxLength={100} /></label>
-          <label>Skills (comma separated)<input name="skills" required placeholder="e.g. wiring, installation" /></label>
-          <label>Experience in years<input name="experience" type="number" required min="0" max="80" step="1" /></label>
-          <label>Work description<textarea name="workDescription" required minLength={20} maxLength={3000} rows={4} /></label>
-          <label>Service district<select required disabled={locationsLoading || Boolean(locationsError)} value={serviceDistrict} onChange={(event) => { setServiceDistrict(event.target.value); setServiceCity(''); }}><option value="">Select district</option>{districts.map((district) => <option key={district.name} value={district.name}>{district.name}</option>)}</select></label>
-          <label>Service city<select required disabled={!serviceDistrict || locationsLoading || Boolean(locationsError)} value={serviceCity} onChange={(event) => setServiceCity(event.target.value)}><option value="">Select city</option>{cities.filter((city) => city.district === serviceDistrict).map((city) => <option key={city.name} value={city.name}>{city.name}</option>)}</select></label>
-          <label>Service radius (km)<input name="serviceRadius" type="number" required min="1" max="250" defaultValue="10" /></label>
-          <label>Previous work photos<input name="previousWorkPhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>
-        </div>
-
-        <h2>Pricing (INR)</h2>
-        <div className="provider-form-grid">
-          <label>Visiting charges<input type="number" min="0" step="0.01" value={pricing.visitingCharges} onChange={(event) => setPricing({ ...pricing, visitingCharges: event.target.value })} /></label>
-          <label>Hourly charges<input type="number" min="0" step="0.01" value={pricing.hourlyCharges} onChange={(event) => setPricing({ ...pricing, hourlyCharges: event.target.value })} /></label>
-          <label>Daily charges<input type="number" min="0" step="0.01" value={pricing.dailyCharges} onChange={(event) => setPricing({ ...pricing, dailyCharges: event.target.value })} /></label>
-          <label>Emergency charges<input type="number" min="0" step="0.01" value={pricing.emergencyCharges} onChange={(event) => setPricing({ ...pricing, emergencyCharges: event.target.value })} /></label>
-          <label>Custom service name<input name="customServiceName" maxLength={100} /></label>
-          <label>Custom service charge<input name="customServiceAmount" type="number" min="0" step="0.01" defaultValue="0" /></label>
-        </div>
-
-        <div className="provider-privacy-note">
-          <strong>Verification privacy</strong>
-          <p>Identity, address, and experience documents are submitted later and stored privately for admin review. NEEDHUB does not ask for Aadhaar, PAN, or income information.</p>
-        </div>
-        {locationsError && <p className="form-error" role="alert">{locationsError}</p>}
-        <label className="checkbox"><input type="checkbox" name="termsAccepted" required /> I agree to the Terms and Privacy Policy</label>
-        <button className="btn btn-primary auth-submit" disabled={submitting || Boolean(locationsError) || Boolean(categoryError)}>{submitting ? 'Submitting…' : 'Create provider account'}</button>
-        <small className="auth-switch">Already registered? <Link to="/provider/login">Provider sign in</Link></small>
-        <small className="auth-switch">Looking for a service? <Link to="/register">Create a customer account</Link></small>
-      </form>
-    </main>
+    <form className="auth-role-panel provider-registration-form" onSubmit={submit} noValidate>
+      {categoryError && <p className="form-error" role="alert">{categoryError}</p>}
+      <div className="provider-form-grid">
+        <label htmlFor="provider-name">Full name
+          <input id="provider-name" name="name" autoComplete="name" maxLength={80} required value={form.name} onChange={update} onBlur={() => setTouched((current) => ({ ...current, name: true }))} aria-invalid={Boolean(showError('name'))} />
+          {showError('name') && <small className="form-error">{errors.name}</small>}
+        </label>
+        <label htmlFor="provider-dob">Date of birth
+          <input id="provider-dob" name="dateOfBirth" type="date" max={maximumBirthDate} required value={form.dateOfBirth} onChange={update} onBlur={() => setTouched((current) => ({ ...current, dateOfBirth: true }))} aria-invalid={Boolean(showError('dateOfBirth'))} />
+          {showError('dateOfBirth') && <small className="form-error">{errors.dateOfBirth}</small>}
+        </label>
+        <label htmlFor="provider-email">Email address
+          <input id="provider-email" name="email" type="email" autoComplete="email" maxLength={254} required value={form.email} onChange={update} onBlur={() => setTouched((current) => ({ ...current, email: true }))} aria-invalid={Boolean(showError('email'))} />
+          {showError('email') && <small className="form-error">{errors.email}</small>}
+        </label>
+        <label htmlFor="provider-phone">Phone number
+          <input id="provider-phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={20} required value={form.phone} onChange={update} onBlur={() => setTouched((current) => ({ ...current, phone: true }))} aria-invalid={Boolean(showError('phone'))} />
+          {showError('phone') && <small className="form-error">{errors.phone}</small>}
+        </label>
+        <label htmlFor="provider-password">Password
+          <span className="provider-password-input">
+            <input id="provider-password" name="password" type={showPassword ? 'text' : 'password'} aria-label="Password" autoComplete="new-password" minLength={8} maxLength={128} required value={form.password} onChange={update} onBlur={() => setTouched((current) => ({ ...current, password: true }))} aria-invalid={Boolean(showError('password'))} />
+            <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff /> : <Eye />}</button>
+          </span>
+          {showError('password') && <small className="form-error">{errors.password}</small>}
+        </label>
+        <label htmlFor="provider-category">Service category
+          <select id="provider-category" name="category" required value={form.category} onChange={update} onBlur={() => setTouched((current) => ({ ...current, category: true }))} disabled={!categories.length || Boolean(categoryError)} aria-invalid={Boolean(showError('category'))}>
+            <option value="">Select a category</option>
+            {categories.map((category) => <option key={category._id} value={category.name}>{category.name}</option>)}
+          </select>
+          {showError('category') && <small className="form-error">{errors.category}</small>}
+        </label>
+      </div>
+      <label className="checkbox provider-terms"><input type="checkbox" name="termsAccepted" checked={form.termsAccepted} onChange={update} required /> I agree to the NEEDHUB Terms &amp; Conditions.</label>
+      <button className="btn btn-primary auth-submit" type="submit" disabled={!isValid || submitting}>
+        {submitting ? <><span className="provider-submit-spinner" /> Creating account…</> : 'Create Provider Account'}
+      </button>
+      <div className="provider-privacy-note"><ShieldCheck aria-hidden="true" /><span>Your password is securely protected. Verification is completed later from your private dashboard.</span></div>
+    </form>
   );
 }

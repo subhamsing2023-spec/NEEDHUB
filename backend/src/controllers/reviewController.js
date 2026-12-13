@@ -48,7 +48,7 @@ exports.providerReviews = async (req, res) => {
 exports.myReviews = async (req, res) => {
   const reviews = await Review.find({ customerId: req.user._id })
     .populate('bookingId', 'status')
-    .populate({ path: 'providerId', populate: { path: 'userId', select: 'name' } })
+    .populate({ path: 'providerId', select: '-privateVerificationDocuments -verificationDocuments -dateOfBirth -verificationChecks -detailedVerificationRequired -verificationRejectionReason -paymentSetupStatus', populate: { path: 'userId', select: 'name' } })
     .sort('-createdAt');
   return success(res, reviews);
 };

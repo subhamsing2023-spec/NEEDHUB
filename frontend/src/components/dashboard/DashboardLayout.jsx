@@ -5,6 +5,7 @@ import useAuth from '../../context/useAuth';
 import Navbar from '../navbar/Navbar';
 import DashboardSidebar from './DashboardSidebar';
 import { dashboardNavigation } from './dashboardNavigation';
+import NotificationCenter from './NotificationCenter';
 
 const sidebarStorageKey = 'needhub.dashboard.sidebar-collapsed';
 
@@ -43,7 +44,10 @@ export default function DashboardLayout({ role, selectedPage, onSelect, children
           onLogout={handleLogout}
         />
         {mobileOpen && <button className="sidebar-backdrop" type="button" aria-label="Close dashboard navigation" onClick={() => setMobileOpen(false)} />}
-        <main className="dashboard-main">{children}</main>
+        <main className="dashboard-main">
+          {role !== 'admin' && <div className="dashboard-utility-bar"><NotificationCenter forceOpen={selectedPage === 'Notifications'} /></div>}
+          {children}
+        </main>
       </div>
     </>
   );
@@ -55,4 +59,8 @@ export function CustomerDashboardLayout({ selectedPage, onSelect, children }) {
 
 export function ProviderDashboardLayout({ selectedPage, onSelect, children }) {
   return <DashboardLayout role="provider" selectedPage={selectedPage} onSelect={onSelect}>{children}</DashboardLayout>;
+}
+
+export function AdminDashboardLayout({ selectedPage, onSelect, children }) {
+  return <DashboardLayout role="admin" selectedPage={selectedPage} onSelect={onSelect}>{children}</DashboardLayout>;
 }

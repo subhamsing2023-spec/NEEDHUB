@@ -5,6 +5,9 @@ const { success } = require('../utils/apiResponse');
 const cloudinary = require('../config/cloudinary');
 const { districts, findCity } = require('../data/odishaLocations');
 const Customer = require('../models/Customer');
+const Provider = require('../models/Provider');
+const { getProviderCompletion, providerIsDiscoverable } = require('../utils/providerCompletion');
+const isProviderRole = require('../utils/isProviderRole');
 
 exports.profile = async (req, res) => success(res, req.user);
 
@@ -69,6 +72,20 @@ exports.updateProfile = async (req, res) => {
     }
   }
   const user = await User.findByIdAndUpdate(req.user._id, updates, { returnDocument: 'after', runValidators: true });
+  if (isProviderRole(user.role)) {
+    const provider = await Provider.findOne({ userId: user._id });
+    if (provider) {
+      const personalDetailsChanged = updates.name !== undefined || updates.address !== undefined;
+      if (personalDetailsChanged) {
+        provider.isApproved = false;
+        if (['Pending', 'Verified'].includes(provider.verificationStatus)) provider.verificationStatus = 'not_submitted';
+      }
+      const completion = getProviderCompletion(provider, user);
+      provider.profileCompletionStatus = completion.complete ? 'complete' : 'incomplete';
+      provider.isDiscoverable = providerIsDiscoverable(provider, user);
+      await provider.save();
+    }
+  }
   if (user.role === 'customer') {
     await Customer.findOneAndUpdate(
       { userId: user._id },
@@ -97,6 +114,15 @@ exports.uploadProfileImage = async (req, res) => {
   const dataUri = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
   const uploaded = await cloudinary.uploader.upload(dataUri, { folder: 'needhub/profiles', resource_type: 'image' });
   const user = await User.findByIdAndUpdate(req.user._id, { profileImage: uploaded.secure_url }, { returnDocument: 'after' });
+  if (isProviderRole(user.role)) {
+    const provider = await Provider.findOne({ userId: user._id });
+    if (provider) {
+      const completion = getProviderCompletion(provider, user);
+      provider.profileCompletionStatus = completion.complete ? 'complete' : 'incomplete';
+      provider.isDiscoverable = providerIsDiscoverable(provider, user);
+      await provider.save();
+    }
+  }
   if (user.role === 'customer') {
     await Customer.findOneAndUpdate(
       { userId: user._id },

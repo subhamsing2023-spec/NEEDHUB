@@ -2,9 +2,9 @@ import { ChevronRight } from 'lucide-react';
 
 export default function QuickActions({ role, onNavigate }) {
   const actions = role === 'customer'
-    ? [['My Bookings', 'Track requests and appointments'], ['Pending Quotations', 'Compare and respond to offers'], ['Saved Listings', 'Return to products you saved'], ['My Reviews', 'Rate completed services']]
+    ? [['My Bookings', 'Track requests and appointments'], ['Messages', 'Chat with a confirmed booking provider'], ['Booking Tracking', 'View provider location when shared'], ['Pending Quotations', 'Compare and respond to offers'], ['Saved Listings', 'Return to products you saved'], ['My Reviews', 'Rate completed services']]
     : role === 'provider'
-      ? [['Service Requests', 'Respond to new customer needs'], ['My Services', 'Manage your public listings'], ['Profile Management', 'Update details and verification']]
+      ? [['Service Requests', 'Respond to new customer needs'], ['Active Bookings', 'Start journeys and share your location'], ['Messages', 'Chat with customers on confirmed bookings'], ['My Services', 'Manage your public listings'], ['Profile Management', 'Update details and verification']]
       : [['Provider Verifications', 'Review providers waiting for approval'], ['Users', 'Manage customer and provider accounts'], ['Bookings', 'Monitor marketplace activity']];
 
   return (

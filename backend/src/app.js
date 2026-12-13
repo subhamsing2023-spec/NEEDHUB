@@ -11,6 +11,7 @@ const customerRoutes = require('./routes/customerRoutes');
 const providerRoutes = require('./routes/providerRoutes');
 const serviceRoutes = require('./routes/serviceRoutes');
 const bookingRoutes = require('./routes/bookingRoutes');
+const notificationRoutes = require('./routes/notificationRoutes');
 const quotationRoutes = require('./routes/quotationRoutes');
 const reviewRoutes = require('./routes/reviewRoutes');
 const adminRoutes = require('./routes/adminRoutes');
@@ -20,6 +21,7 @@ const listingRoutes = require('./routes/listingRoutes');
 const locationRoutes = require('./routes/locationRoutes');
 const feedbackRoutes = require('./routes/feedbackRoutes');
 const contactRoutes = require('./routes/contactRoutes');
+const chatRoutes = require('./routes/chatRoutes');
 const errorHandler = require('./middleware/errorMiddleware');
 
 const app = express();
@@ -32,7 +34,19 @@ if (corsOrigins.includes('*')) {
   throw new Error('CORS_ORIGIN must specify explicit origins when credentials are enabled');
 }
 
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+      'script-src': ["'self'", 'https://maps.googleapis.com', 'https://maps.gstatic.com', 'https://*.googleapis.com'],
+      'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://maps.googleapis.com', 'https://maps.gstatic.com'],
+      'img-src': ["'self'", 'data:', 'blob:', 'https://*.googleapis.com', 'https://*.gstatic.com', 'https://*.google.com'],
+      'connect-src': ["'self'", 'https://maps.googleapis.com', 'https://routes.googleapis.com', 'https://*.googleapis.com', 'https://*.gstatic.com', 'ws:', 'wss:'],
+      'font-src': ["'self'", 'data:', 'https://fonts.gstatic.com'],
+      'worker-src': ["'self'", 'blob:'],
+    },
+  },
+}));
 app.use(cors({
   origin: corsOrigins,
   credentials: true,
@@ -57,6 +71,8 @@ app.use('/api/customers', customerRoutes);
 app.use('/api/providers', providerRoutes);
 app.use('/api/services', serviceRoutes);
 app.use('/api/bookings', bookingRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/chat', chatRoutes);
 app.use('/api/quotations', quotationRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/admin', adminRoutes);

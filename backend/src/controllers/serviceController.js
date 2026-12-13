@@ -4,6 +4,8 @@ const Category = require('../models/Category');
 const cloudinary = require('../config/cloudinary');
 const { success } = require('../utils/apiResponse');
 const { cityNames, cityRegexes, cities, isOdishaCity } = require('../data/odishaLocations');
+const User = require('../models/User');
+const { providerIsDiscoverable } = require('../utils/providerCompletion');
 
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const cityLocationRegex = (name) => {
@@ -60,8 +62,8 @@ async function validateCategory(name) {
 exports.createService = async (req, res) => {
   const provider = await Provider.findOne({ userId: req.user._id });
   if (!provider) return res.status(404).json({ success: false, message: 'Create a provider profile first' });
-  if (provider.verificationStatus !== 'Verified') {
-    return res.status(403).json({ success: false, message: 'Your provider profile must be verified before listing services' });
+  if (!provider.isDiscoverable || !providerIsDiscoverable(provider, req.user)) {
+    return res.status(403).json({ success: false, message: 'Complete your profile and receive admin approval before listing services' });
   }
   const { title, description, category, price, priceType = 'starting', location, availability = 'Schedule on request' } = req.body;
   const serviceTitle = String(title || '').trim();
@@ -103,10 +105,20 @@ exports.createService = async (req, res) => {
 };
 
 exports.listServices = async (req, res) => {
+  const activeUsers = await User.distinct('_id', { isActive: true });
+  const visibleProviders = await Provider.find({
+    userId: { $in: activeUsers },
+    city: { $in: cityRegexes },
+    isApproved: true,
+    isDiscoverable: true,
+    profileCompletionStatus: 'complete',
+    verificationStatus: 'Verified',
+  }).distinct('_id');
   const filter = {
     isActive: true,
     availability: { $ne: 'Unavailable' },
     location: { $in: cityRegexes },
+    providerId: { $in: visibleProviders },
   };
   if (req.query.category) filter.category = new RegExp(escapeRegex(req.query.category), 'i');
   if (req.query.location) {
@@ -126,14 +138,10 @@ exports.listServices = async (req, res) => {
   }
   const services = await Service.find(filter).select('-isSeedData -seedKey').populate({
     path: 'providerId',
-    match: {
-      city: { $in: cityRegexes },
-      $or: [{ verificationStatus: 'Verified' }, { isSeedData: true }],
-    },
-    select: '-verificationDocuments -isSeedData',
+    select: '-verificationDocuments -privateVerificationDocuments -dateOfBirth -verificationChecks -isApproved -isDiscoverable -verificationRejectionReason -paymentSetupStatus -isSeedData',
     populate: { path: 'userId', select: 'name profileImage' },
   });
-  return success(res, services.filter((service) => service.providerId));
+  return success(res, services);
 };
 
 exports.myServices = async (req, res) => {
@@ -151,16 +159,22 @@ exports.getService = async (req, res) => {
     isActive: true,
     availability: { $ne: 'Unavailable' },
     location: { $in: cityRegexes },
-  }).select('-isSeedData -seedKey').populate({
-    path: 'providerId',
-    match: {
-      city: { $in: cityRegexes },
-      $or: [{ verificationStatus: 'Verified' }, { isSeedData: true }],
-    },
-    select: '-verificationDocuments -isSeedData',
-    populate: { path: 'userId', select: 'name profileImage phone' },
-  });
-  if (!service || !service.providerId) return res.status(404).json({ success: false, message: 'Service not found' });
+  }).select('-isSeedData -seedKey');
+  if (!service) return res.status(404).json({ success: false, message: 'Service not found' });
+  const activeUsers = await User.distinct('_id', { isActive: true });
+  const provider = await Provider.findOne({
+    _id: service.providerId,
+    userId: { $in: activeUsers },
+    city: { $in: cityRegexes },
+    isApproved: true,
+    isDiscoverable: true,
+    profileCompletionStatus: 'complete',
+    verificationStatus: 'Verified',
+  })
+    .select('-verificationDocuments -privateVerificationDocuments -dateOfBirth -verificationChecks -isApproved -isDiscoverable -verificationRejectionReason -paymentSetupStatus -isSeedData')
+    .populate('userId', 'name profileImage phone');
+  if (!provider) return res.status(404).json({ success: false, message: 'Service not found' });
+  service.providerId = provider;
   return success(res, service);
 };
 

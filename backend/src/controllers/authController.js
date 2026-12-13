@@ -4,10 +4,11 @@ const { success } = require('../utils/apiResponse');
 const crypto = require('crypto');
 const nodemailer = require('nodemailer');
 const Customer = require('../models/Customer');
-const { findCity } = require('../data/odishaLocations');
+const Category = require('../models/Category');
 const { providerRegisterSchema } = require('../validators/providerValidator');
 const { registerSchema } = require('../validators/authValidator');
 const ServiceProvider = require('../models/ServiceProvider');
+const isProviderRole = require('../utils/isProviderRole');
 
 const setAuthCookie = (res, token) => {
   res.cookie('token', token, {
@@ -38,7 +39,7 @@ const authResponse = (user) => ({
   email: user.email,
   phone: user.phone,
   profileImage: user.profileImage,
-  role: user.role,
+  role: isProviderRole(user.role) ? 'provider' : user.role,
   savedListings: (user.savedListings || []).map(String),
 });
 
@@ -68,12 +69,9 @@ exports.registerProvider = async (req, res) => {
     return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message || 'Provider information is invalid' });
   }
   const input = parsed.data;
-  const serviceCity = findCity(input.city, input.district);
-  const addressCity = findCity(input.address.city, input.address.district);
-  if (!serviceCity || !addressCity) {
-    return res.status(400).json({ success: false, message: 'Choose valid Odisha home and service locations' });
-  }
   const email = input.email.toLowerCase();
+  const category = await Category.findOne({ name: input.category, isActive: true }).select('name');
+  if (!category) return res.status(400).json({ success: false, message: 'Select an active service category' });
   if (await User.exists({ email })) return res.status(409).json({ success: false, message: 'Email is already registered' });
   if (await User.exists({ phone: input.phone })) {
     return res.status(409).json({ success: false, message: 'Phone number is already registered' });
@@ -84,28 +82,16 @@ exports.registerProvider = async (req, res) => {
     email,
     phone: input.phone,
     password: input.password,
-    role: 'provider',
-    address: {
-      ...input.address,
-      city: addressCity.name,
-      district: addressCity.district,
-    },
+    role: 'serviceProvider',
   });
   const provider = await ServiceProvider.create({
     userId: user._id,
     dateOfBirth: input.dateOfBirth,
-    bio: input.workDescription,
-    workDescription: input.workDescription,
-    experience: input.experience,
-    city: serviceCity.name,
-    district: serviceCity.district,
-    serviceAreas: [serviceCity.name],
-    categories: [input.category],
-    subcategory: input.subcategory,
-    skills: input.skills,
-    serviceRadius: input.serviceRadius,
-    pricing: input.pricing,
-    detailedVerificationRequired: true,
+    categories: [category.name],
+    profileCompletionStatus: 'incomplete',
+    verificationStatus: 'not_submitted',
+    isApproved: false,
+    isDiscoverable: false,
   });
   const token = generateToken(user);
   setAuthCookie(res, token);
@@ -128,8 +114,9 @@ exports.login = async (req, res) => {
   if (!user || !await user.comparePassword(password)) {
     return res.status(401).json({ success: false, message: 'Incorrect email or password' });
   }
-  if (expectedRole && user.role !== expectedRole) {
-    return res.status(403).json({ success: false, message: `Sign in through the ${user.role} login page` });
+  const accountRole = isProviderRole(user.role) ? 'provider' : user.role;
+  if (expectedRole && accountRole !== expectedRole) {
+    return res.status(403).json({ success: false, message: `Sign in through the ${accountRole} login page` });
   }
   if (!user.isActive) return res.status(403).json({ success: false, message: 'Account has been suspended' });
   if (user.role === 'customer') await customerProfile(user);
@@ -221,13 +208,16 @@ exports.me = async (req, res) => {
     name: req.user.name,
     email: req.user.email,
     phone: req.user.phone,
-    role: req.user.role,
+    role: isProviderRole(req.user.role) ? 'provider' : req.user.role,
     profileImage: req.user.profileImage,
     address: req.user.address,
     createdAt: req.user.createdAt,
     savedListings: (req.user.savedListings || []).map(String),
   };
-  if (req.user.role === 'provider') data.provider = await Provider.findOne({ userId: req.user._id });
+  if (isProviderRole(req.user.role)) {
+    data.provider = await ServiceProvider.findOne({ userId: req.user._id })
+      .select('-privateVerificationDocuments -verificationDocuments');
+  }
   return success(res, data);
 };
 
