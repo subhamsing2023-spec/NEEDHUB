@@ -3,6 +3,10 @@ const http = require('http');
 const app = require('./src/app');
 const connectDB = require('./src/config/db');
 const initializeSocket = require('./src/socket');
+const dns = require('dns');
+
+
+dns.setServers(['8.8.8.8']);
 
 const port = process.env.PORT || 5000;
 
@@ -13,6 +17,7 @@ connectDB()
     server.listen(port, () => console.log(`NEEDHUB server running on port ${port}`));
   })
   .catch((error) => {
-    console.error('Database connection failed:', error.message);
-    process.exit(1);
+    const errorType = error instanceof Error ? error.name : 'Unknown error';
+    console.error(`Database connection failed (${errorType}). Check MongoDB configuration, network access, and TLS settings.`);
+    process.exitCode = 1;
   });
