@@ -26,6 +26,7 @@ const referralRoutes = require('./routes/referralRoutes');
 const walletRoutes = require('./routes/walletRoutes');
 const homeCheckRoutes = require('./routes/homeCheckRoutes');
 const paymentRoutes   = require('./routes/paymentRoutes');
+const otpRoutes       = require('./routes/otpRoutes');
 const errorHandler = require('./middleware/errorMiddleware');
 
 const app = express();
@@ -91,6 +92,7 @@ app.use('/api/referral', referralRoutes);
 app.use('/api/wallet', walletRoutes);
 app.use('/api/home-check', homeCheckRoutes);
 app.use('/api/payments',  paymentRoutes);
+app.use('/api/auth/otp',  otpRoutes);
 app.use(errorHandler);
 
 module.exports = app;

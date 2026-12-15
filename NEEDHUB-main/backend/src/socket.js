@@ -41,9 +41,10 @@ module.exports = function initializeSocket(server, app) {
       if (!token) return next(new Error('Authentication required'));
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
       const user = await User.findById(decoded.id).select('_id role isActive');
-      if (!user || !user.isActive || !['customer', 'provider', 'serviceProvider'].includes(user.role)) {
+      if (!user || !user.isActive) {
         return next(new Error('Account unavailable'));
       }
+      // Allow customer, provider, serviceProvider, AND admin
       socket.data.user = user;
       return next();
     } catch {
@@ -54,6 +55,8 @@ module.exports = function initializeSocket(server, app) {
   io.on('connection', (socket) => {
     const userRoom = `user:${socket.data.user._id}`;
     socket.join(userRoom);
+    // Admin gets a dedicated room for broadcast alerts
+    if (socket.data.user.role === 'admin') socket.join('admin');
     socket.data.bookingRooms = new Set();
     socket.data.locationRooms = new Set();
     onlineCounts.set(String(socket.data.user._id), (onlineCounts.get(String(socket.data.user._id)) || 0) + 1);

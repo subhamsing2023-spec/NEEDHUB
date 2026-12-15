@@ -8,6 +8,7 @@ const Provider   = require('../models/Provider');
 const User       = require('../models/User');
 const Customer   = require('../models/Customer');
 const { success, failure } = require('../utils/apiResponse');
+const { notifyAdmins } = require('../utils/adminNotify');
 
 // ── Razorpay instance (lazy-init so missing keys don't crash non-payment routes)
 function getRazorpay() {
@@ -146,6 +147,24 @@ exports.verifyPayment = async (req, res) => {
   );
   if (!payment) return failure(res, 'Payment record not found', 404);
 
+  // Emit real-time events
+  const io = req.app.get('io');
+  if (io) {
+    io.to(`user:${payment.customerId}`).emit('payment:success', {
+      paymentId:     String(payment._id),
+      transactionId: payment.transactionId,
+      totalAmount:   payment.totalAmount,
+    });
+  }
+  notifyAdmins(req.app, {
+    eventKey:  `payment:${payment._id}:verified`,
+    type:      'payment.success',
+    title:     'Payment received',
+    message:   `₹${payment.totalAmount} payment verified (${payment.transactionId})`,
+    paymentId: payment._id,
+    bookingId: payment.bookingId,
+  }).catch(() => {});
+
   return success(res, {
     transactionId: payment.transactionId,
     invoiceNumber: payment.invoiceNumber,
@@ -195,6 +214,23 @@ exports.cashPayment = async (req, res) => {
     status:       'paid',
     paidAt:       new Date(),
   });
+
+  const io = req.app.get('io');
+  if (io) {
+    io.to(`user:${req.user._id}`).emit('payment:success', {
+      paymentId:     String(payment._id),
+      transactionId: payment.transactionId,
+      totalAmount:   payment.totalAmount,
+    });
+  }
+  notifyAdmins(req.app, {
+    eventKey:  `payment:${payment._id}:cash`,
+    type:      'payment.success',
+    title:     'Cash payment recorded',
+    message:   `₹${payment.totalAmount} cash payment logged (${payment.transactionId})`,
+    paymentId: payment._id,
+    bookingId: payment.bookingId,
+  }).catch(() => {});
 
   return success(res, {
     transactionId: payment.transactionId,

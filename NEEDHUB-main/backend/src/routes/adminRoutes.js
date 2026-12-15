@@ -13,4 +13,12 @@ router.patch('/providers/:id/reject', controller.rejectProvider);
 router.get('/bookings', controller.bookings);
 router.get('/reviews', controller.reviews);
 router.patch('/users/:id/status', controller.setUserStatus);
+// Payment management
+router.get('/payments',      controller.payments);
+router.get('/payments/:id',  controller.getPayment);
+// Complaints
+router.get('/complaints',         controller.complaints);
+router.patch('/complaints/:id',   controller.updateComplaint);
+// Analytics
+router.get('/analytics', controller.analytics);
 module.exports = router;

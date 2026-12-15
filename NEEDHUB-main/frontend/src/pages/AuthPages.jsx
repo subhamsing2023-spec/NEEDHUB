@@ -6,6 +6,7 @@ import api from '../api';
 import useAuth from '../context/useAuth';
 import CustomerOAuthButtons from '../components/common/CustomerOAuthButtons';
 import ProviderRegistrationForm from './ProviderRegistrationPage';
+import EmailOtpVerify from '../components/auth/EmailOtpVerify';
 
 function getAuthErrorMessage(error) {
   if (!error.response) {
@@ -28,6 +29,7 @@ export function AuthPage({ mode, expectedRole }) {
   const [showPassword, setShowPassword] = useState(false);
   const [role, setRole] = useState(expectedRole || 'customer');
   const [submitting, setSubmitting] = useState(false);
+  const [pendingOtpEmail, setPendingOtpEmail] = useState(''); // non-empty = show OTP modal
   const navigate = useNavigate();
   const completeOAuthSignIn = useCallback(() => navigate('/dashboard/customer'), [navigate]);
 
@@ -40,9 +42,10 @@ export function AuthPage({ mode, expectedRole }) {
       if (mode === 'register') {
         if (form.password !== form.confirmPassword) throw new Error('Passwords do not match');
         if (!form.termsAccepted) throw new Error('Please accept the terms');
-        const account = await register({ ...form, role: 'customer' });
-        toast.success('Account created');
-        navigate(`/dashboard/${account.role}`);
+        await register({ ...form, role: 'customer' });
+        // Show OTP verification modal before navigating
+        setPendingOtpEmail(form.email.trim().toLowerCase());
+        toast.success('Account created — please verify your email');
       } else {
         const account = await login(form.email, form.password, role);
         toast.success('Welcome back');
@@ -57,6 +60,14 @@ export function AuthPage({ mode, expectedRole }) {
 
   return (
     <main className={`auth-page${mode === 'register' ? ' auth-registration-page' : ''}`}>
+      {/* OTP verification overlay — rendered on top of the existing page */}
+      {pendingOtpEmail && (
+        <EmailOtpVerify
+          email={pendingOtpEmail}
+          onVerified={() => { setPendingOtpEmail(''); navigate(`/dashboard/${user?.role || 'customer'}`); }}
+          onClose={() => { setPendingOtpEmail(''); navigate(`/dashboard/${user?.role || 'customer'}`); }}
+        />
+      )}
       <Link className="brand auth-brand" to="/"><span>NEED</span>HUB</Link>
       <section className={`auth-card${mode === 'register' && role === 'provider' ? ' provider-registration-card' : mode === 'register' ? ' auth-customer-registration-card' : ''}`}>
         <h1>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h1>

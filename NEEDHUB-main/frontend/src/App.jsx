@@ -3,7 +3,7 @@ import { Link, Navigate, Route, Routes, useLocation, useSearchParams } from 'rea
 import toast from 'react-hot-toast';
 import {
   BriefcaseBusiness, CalendarCheck, CheckCircle2, ClipboardList, Clock3,
-  MapPin, Search, ShieldCheck, UserRound, Users,
+  IndianRupee, MapPin, Search, ShieldCheck, UserRound, Users,
 } from 'lucide-react';
 import api from './api';
 import useAuth from './context/useAuth';
@@ -37,6 +37,7 @@ import ReferAndEarn from './components/dashboard/ReferAndEarn';
 import HomeHealthCheckPage from './pages/HomeHealthCheckPage';
 import PaymentsSection from './components/dashboard/PaymentsSection';
 import PaymentHistory from './components/dashboard/PaymentHistory';
+import useRealtimeNotifications from './hooks/useRealtimeNotifications';
 
 const emptyServiceForm = () => ({
   title: '',
@@ -83,6 +84,7 @@ function buildServicePayload(form, formElement) {
 
 function ProtectedDashboard({ role }) {
   const { user, loading, logoutPending, sessionError } = useAuth();
+  useRealtimeNotifications(user);
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedPage = searchParams.get('section') || 'Overview';
   const selectPage = (page) => page === 'Overview' ? setSearchParams({}) : setSearchParams({ section: page });
@@ -143,18 +145,22 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
       const [editingService, setEditingService] = useState(null);
       const [quoteForm, setQuoteForm] = useState({ bookingId: '', amount: '', description: '', estimatedDuration: '', validUntil: '' });
       const [trackBookingId, setTrackBookingId] = useState('');
+      const [adminPayments, setAdminPayments] = useState([]);
+      const [adminAnalytics, setAdminAnalytics] = useState(null);
 
       useEffect(() => {
         const load = async () => {
           try {
             if (role === 'admin') {
-              const [dashboard, userResponse, pendingResponse, reviewResponse, categoryResponse, complaintResponse, feedbackResponse, contactResponse] = await Promise.all([
+              const [dashboard, userResponse, pendingResponse, reviewResponse, categoryResponse, complaintResponse, feedbackResponse, contactResponse, paymentsResponse, analyticsResponse] = await Promise.all([
                 api.get('/admin/dashboard'), api.get('/admin/users'), api.get('/admin/providers/pending'), api.get('/admin/reviews'),
                 api.get('/categories/admin/all'), api.get('/complaints/admin/all'), api.get('/feedback/admin/pending'), api.get('/contact/admin'),
+                api.get('/admin/payments'), api.get('/admin/analytics'),
               ]);
               setAdmin(dashboard.data.data); setUsers(userResponse.data.data); setPending(pendingResponse.data.data); setAdminReviews(reviewResponse.data.data);
               setCategories(categoryResponse.data.data); setAdminComplaints(complaintResponse.data.data);
               setAdminFeedback(feedbackResponse.data.data); setContactMessages(contactResponse.data.data);
+              setAdminPayments(paymentsResponse.data.data?.payments ?? []); setAdminAnalytics(analyticsResponse.data.data);
             } else {
               const [bookingResponse, quotationResponse] = await Promise.all([api.get('/bookings/my'), api.get('/quotations/my')]);
               setBookings(bookingResponse.data.data); setQuotations(quotationResponse.data.data);
@@ -439,9 +445,88 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
           <PaymentHistory />
         </>
       );
-      if (role === 'admin' && selectedPage === 'Payments') return <UnavailableFeatureSection title="Payments" message="Payments are not enabled on NEEDHUB, and no payment data is being processed." />;
-      if (role === 'admin' && selectedPage === 'Listings') return <AdminCatalogueSection kind="products" />;
-      if (role === 'admin' && selectedPage === 'Services') return <AdminCatalogueSection kind="services" />;
+      if (role === 'admin' && selectedPage === 'Payments') return (
+        <>
+          <DashboardHeader title="Payment Management" subtitle="All transactions processed on NEEDHUB" />
+          <section className="dashboard-section">
+            <div className="stat-grid" style={{ marginBottom: 0 }}>
+              {[
+                ['Total Transactions', admin?.totalPayments, CalendarCheck],
+                ['Paid', admin?.paidPayments, CheckCircle2],
+                ['Total Revenue', `₹${Number(admin?.totalRevenue || 0).toLocaleString('en-IN')}`, ShieldCheck],
+              ].map(([label, value, Icon]) => (
+                <article className="stat-card" key={label}>
+                  <span><Icon /></span>
+                  <div><small>{label}</small><strong style={{ fontSize: '20px', fontWeight: 800 }}>{value ?? 0}</strong></div>
+                </article>
+              ))}
+            </div>
+          </section>
+          <section className="dashboard-section">
+            <div className="section-title"><h2>All Payments</h2><span>{adminPayments.length} records</span></div>
+            {adminPayments.length ? adminPayments.map((p) => (
+              <div className="list-row" key={p._id}>
+                <div>
+                  <strong>{p.serviceId?.title || 'Service'} · {p.customerId?.name || 'Customer'}</strong>
+                  <small>TXN: {p.transactionId} · {p.method || '—'} · {p.paidAt ? new Date(p.paidAt).toLocaleDateString('en-IN') : new Date(p.createdAt).toLocaleDateString('en-IN')}</small>
+                </div>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                  <strong>₹{Number(p.totalAmount).toLocaleString('en-IN')}</strong>
+                  <span className={`status ${p.status === 'paid' ? 'confirmed' : p.status === 'failed' ? 'cancelled' : 'pending'}`}>{p.status}</span>
+                </div>
+              </div>
+            )) : <div className="empty-inline">No payment records yet.</div>}
+          </section>
+        </>
+      );
+      if (role === 'admin' && selectedPage === 'Analytics') return (
+        <>
+          <DashboardHeader title="Reports & Analytics" subtitle="Revenue trends and platform-wide statistics" />
+          <section className="dashboard-section">
+            <div className="section-title"><h2>Revenue by Month</h2></div>
+            {adminAnalytics?.revenueByMonth?.length ? (
+              <div className="ph-list">
+                {adminAnalytics.revenueByMonth.map((r) => (
+                  <div className="list-row" key={`${r._id.year}-${r._id.month}`}>
+                    <span>{r._id.year} — {new Date(0, r._id.month - 1).toLocaleString('en-IN', { month: 'long' })}</span>
+                    <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
+                      <span>{r.count} payment{r.count !== 1 ? 's' : ''}</span>
+                      <strong>₹{Number(r.revenue).toLocaleString('en-IN')}</strong>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : <div className="empty-inline">No paid transactions recorded yet.</div>}
+          </section>
+          <section className="dashboard-section">
+            <div className="section-title"><h2>Bookings by Status</h2></div>
+            {adminAnalytics?.bookingsByStatus?.length ? (
+              <div className="ph-list">
+                {adminAnalytics.bookingsByStatus.map((b) => (
+                  <div className="list-row" key={b._id}>
+                    <span>{b._id}</span>
+                    <strong>{b.count}</strong>
+                  </div>
+                ))}
+              </div>
+            ) : <div className="empty-inline">No bookings recorded yet.</div>}
+          </section>
+          <section className="dashboard-section">
+            <div className="section-title"><h2>Top 5 Services by Bookings</h2></div>
+            {adminAnalytics?.topServices?.length ? (
+              <div className="ph-list">
+                {adminAnalytics.topServices.map((s, i) => (
+                  <div className="list-row" key={i}>
+                    <div><strong>{s.serviceTitle || 'Unknown service'}</strong><small>{s.category || '—'}</small></div>
+                    <strong>{s.count} booking{s.count !== 1 ? 's' : ''}</strong>
+                  </div>
+                ))}
+              </div>
+            ) : <div className="empty-inline">No booking data available.</div>}
+          </section>
+        </>
+      );
+      if (role === 'admin' && selectedPage === 'Listings') return <AdminCatalogueSection kind="products" />;      if (role === 'admin' && selectedPage === 'Services') return <AdminCatalogueSection kind="services" />;
       if (role === 'admin' && selectedPage === 'Locations') return <AdminLocationsSection />;
       if (['Profile', 'Profile Settings'].includes(selectedPage)) return <ProfilePage />;
       if (role === 'provider' && selectedPage === 'Availability') return (
@@ -625,9 +710,10 @@ function DashboardContent({ role, selectedPage, onNavigate }) {
           {selectedPage !== 'Overview' ? null : <>
           {selectedPage === 'Overview' && <QuickActions role={role} onNavigate={onNavigate} />}
           <div className="stat-grid">
-            {[['Total users', admin?.users, Users], ['Customers', admin?.customers, UserRound], ['Providers', admin?.providers, BriefcaseBusiness], ['Bookings', admin?.bookings, CalendarCheck], ['Pending verifications', admin?.pendingProviders, ShieldCheck], ['Completed', admin?.completedBookings, CheckCircle2]].map(([label, value, Icon]) => <article className="stat-card" key={label}><span><Icon /></span><div><small>{label}</small><AnimatedCounter value={value || 0} /></div></article>)}
+            {[['Total users', admin?.users, Users], ['Customers', admin?.customers, UserRound], ['Providers', admin?.providers, BriefcaseBusiness], ['Bookings', admin?.bookings, CalendarCheck], ['Pending verifications', admin?.pendingProviders, ShieldCheck], ['Completed', admin?.completedBookings, CheckCircle2], ['Paid transactions', admin?.paidPayments, CheckCircle2], ['Revenue', `₹${Number(admin?.totalRevenue || 0).toLocaleString('en-IN')}`, ShieldCheck], ['Pending bookings', admin?.pendingBookings, Clock3]].map(([label, value, Icon]) => <article className="stat-card" key={label}><span><Icon /></span><div><small>{label}</small>{typeof value === 'string' ? <strong style={{ fontSize: '18px', fontWeight: 800 }}>{value}</strong> : <AnimatedCounter value={value || 0} />}</div></article>)}
           </div>
           <section className="dashboard-section"><div className="section-title"><h2>Provider verifications</h2><span>{pending.length} pending</span></div>{pending.length ? pending.map((item) => <div className="list-row" key={item._id}><div><strong>{item.userId?.name}</strong><small>{item.city || 'No city'} • {item.categories?.join(', ') || 'No categories'}</small><button className="text-button" onClick={() => loadVerificationDocuments(item._id)}>Load private verification documents</button></div><div><button className="btn btn-soft" onClick={() => verify(item._id, false)}>Reject</button><button className="btn btn-primary" onClick={() => verify(item._id, true)}>Approve</button></div></div>) : <div className="empty-inline">No pending verifications</div>}</section>
+          <section className="dashboard-section"><div className="section-title"><h2>Recent bookings</h2><button className="text-button" onClick={() => onNavigate('Bookings')}>View all</button></div>{(admin?.recentBookings || []).length ? (admin.recentBookings).map((item) => <div className="list-row" key={item._id}><div><strong>{item.serviceId?.title || 'Service'}</strong><small>{item.customerId?.name || 'Customer'} · {new Date(item.createdAt).toLocaleDateString('en-IN')}</small></div><span className={`status ${item.status?.toLowerCase().replace(/ /g, '-')}`}>{item.status}</span></div>) : <div className="empty-inline">No recent bookings.</div>}</section>
           <section className="dashboard-section"><div className="section-title"><h2>Recently added users</h2><button className="text-button" onClick={() => onNavigate('Users')}>Manage users</button></div><AdminUsers users={users.slice(0, 5)} onToggle={setUserActive} /></section>
           </>}
         </>

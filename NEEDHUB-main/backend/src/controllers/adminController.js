@@ -3,7 +3,9 @@ const Provider = require('../models/Provider');
 const Booking = require('../models/Booking');
 const Review = require('../models/Review');
 const Service = require('../models/Service');
-const { success } = require('../utils/apiResponse');
+const Payment = require('../models/Payment');
+const Complaint = require('../models/Complaint');
+const { success, failure } = require('../utils/apiResponse');
 const cloudinary = require('../config/cloudinary');
 const mongoose = require('mongoose');
 const { getProviderCompletion, providerIsDiscoverable, requiredDocumentTypes } = require('../utils/providerCompletion');
@@ -19,7 +21,8 @@ function parseDateFilter(value) {
 }
 
 exports.dashboard = async (req, res) => {
-  const [users, customers, providers, bookings, pendingProviders, completedBookings, reviews] = await Promise.all([
+  const [users, customers, providers, bookings, pendingProviders, completedBookings, reviews,
+         totalPayments, paidPayments, revenueAgg, pendingBookings, recentBookings] = await Promise.all([
     User.countDocuments({ isSeedData: { $ne: true } }),
     User.countDocuments({ role: 'customer', isSeedData: { $ne: true } }),
     User.countDocuments({ role: { $in: ['provider', 'serviceProvider'] }, isSeedData: { $ne: true } }),
@@ -27,8 +30,21 @@ exports.dashboard = async (req, res) => {
     Provider.countDocuments({ verificationStatus: 'Pending', isSeedData: { $ne: true } }),
     Booking.countDocuments({ status: 'Completed' }),
     Review.countDocuments(),
+    Payment.countDocuments(),
+    Payment.countDocuments({ status: 'paid' }),
+    Payment.aggregate([{ $match: { status: 'paid' } }, { $group: { _id: null, total: { $sum: '$totalAmount' } } }]),
+    Booking.countDocuments({ status: { $in: ['Requested', 'Pending', 'Quoted'] } }),
+    Booking.find().sort('-createdAt').limit(5)
+      .populate('customerId', 'name')
+      .populate('serviceId', 'title')
+      .select('status createdAt')
+      .lean(),
   ]);
-  return success(res, { users, customers, providers, bookings, pendingProviders, completedBookings, reviews });
+  const totalRevenue = revenueAgg[0]?.total ?? 0;
+  return success(res, {
+    users, customers, providers, bookings, pendingProviders, completedBookings, reviews,
+    totalPayments, paidPayments, totalRevenue, pendingBookings, recentBookings,
+  });
 };
 
 exports.users = async (req, res) => {
@@ -228,4 +244,98 @@ exports.setUserStatus = async (req, res) => {
     }
   }
   return success(res, { id: user._id, isActive: user.isActive }, 'User status updated');
+};
+
+// ── Admin: all payments ───────────────────────────────────────────────────────
+exports.payments = async (req, res) => {
+  const filter = {};
+  if (req.query.status) filter.status = req.query.status;
+  if (req.query.from || req.query.to) {
+    filter.createdAt = {};
+    if (req.query.from) filter.createdAt.$gte = new Date(req.query.from);
+    if (req.query.to)   filter.createdAt.$lte = new Date(req.query.to);
+  }
+  const page  = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(100, parseInt(req.query.limit, 10) || 30);
+  const skip  = (page - 1) * limit;
+  const [payments, total] = await Promise.all([
+    Payment.find(filter)
+      .populate('customerId', 'name email')
+      .populate('serviceId',  'title category')
+      .populate('bookingId',  'status')
+      .sort('-createdAt')
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    Payment.countDocuments(filter),
+  ]);
+  return success(res, { payments, total, page, limit });
+};
+
+// ── Admin: single payment detail ─────────────────────────────────────────────
+exports.getPayment = async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return failure(res, 'Invalid payment ID', 400);
+  }
+  const payment = await Payment.findById(req.params.id)
+    .populate('customerId', 'name email phone')
+    .populate('serviceId',  'title category price')
+    .populate('bookingId',  'status description preferredDate')
+    .populate('providerId', 'userId')
+    .lean();
+  if (!payment) return failure(res, 'Payment not found', 404);
+  return success(res, payment);
+};
+
+// ── Admin: complaints ─────────────────────────────────────────────────────────
+exports.complaints = async (req, res) => {
+  const filter = {};
+  if (req.query.status) filter.status = req.query.status;
+  const complaints = await Complaint.find(filter)
+    .populate('customerId', 'name email')
+    .populate('bookingId',  'status description')
+    .sort('-createdAt')
+    .lean();
+  return success(res, complaints);
+};
+
+// ── Admin: update complaint status ────────────────────────────────────────────
+exports.updateComplaint = async (req, res) => {
+  const complaint = await Complaint.findById(req.params.id);
+  if (!complaint) return failure(res, 'Complaint not found', 404);
+  const allowed = ['Open', 'In Review', 'Resolved', 'Rejected'];
+  if (!allowed.includes(req.body.status)) return failure(res, 'Invalid status', 400);
+  complaint.status     = req.body.status;
+  complaint.adminNotes = req.body.adminNotes ?? complaint.adminNotes;
+  await complaint.save();
+  return success(res, complaint, 'Complaint updated');
+};
+
+// ── Admin: analytics (revenue over time, bookings by status) ─────────────────
+exports.analytics = async (req, res) => {
+  const [revenueByMonth, bookingsByStatus, topServices] = await Promise.all([
+    Payment.aggregate([
+      { $match: { status: 'paid' } },
+      { $group: {
+        _id: { year: { $year: '$paidAt' }, month: { $month: '$paidAt' } },
+        revenue: { $sum: '$totalAmount' },
+        count:   { $sum: 1 },
+      }},
+      { $sort: { '_id.year': 1, '_id.month': 1 } },
+      { $limit: 12 },
+    ]),
+    Booking.aggregate([
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+      { $sort: { count: -1 } },
+    ]),
+    Booking.aggregate([
+      { $group: { _id: '$serviceId', count: { $sum: 1 } } },
+      { $sort: { count: -1 } },
+      { $limit: 5 },
+      { $lookup: { from: 'services', localField: '_id', foreignField: '_id', as: 'service' } },
+      { $unwind: { path: '$service', preserveNullAndEmptyArrays: true } },
+      { $project: { _id: 0, serviceTitle: '$service.title', category: '$service.category', count: 1 } },
+    ]),
+  ]);
+  return success(res, { revenueByMonth, bookingsByStatus, topServices });
 };

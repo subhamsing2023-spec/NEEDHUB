@@ -21,6 +21,7 @@ const userSchema = new mongoose.Schema({
   savedListings: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Listing' }],
   referralCode: { type: String, unique: true, sparse: true, trim: true, uppercase: true },
   referredBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  emailVerified: { type: Boolean, default: false },
   isActive: { type: Boolean, default: true },
   isSeedData: { type: Boolean, default: false, select: false },
   resetPasswordTokenHash: { type: String, select: false },

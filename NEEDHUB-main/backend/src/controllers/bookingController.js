@@ -13,6 +13,7 @@ const { providerTransitions, recordBookingStatus, isTerminalBookingStatus } = re
 const { createBookingNotification, notifyBookingStatus } = require('../utils/bookingNotifications');
 const stopForTerminalBooking = require('./trackingController').stopForTerminalBooking;
 const { processReferralReward } = require('./referralController');
+const { notifyAdmins } = require('../utils/adminNotify');
 
 const customerPopulate = { path: 'customerId', select: 'name profileImage' };
 const providerPopulate = {
@@ -72,6 +73,14 @@ exports.createBooking = async (req, res) => {
     title: 'New service request',
     message: `A customer requested ${service.title}.`,
   });
+  // Notify all admins of the new booking
+  notifyAdmins(req.app, {
+    eventKey:  `booking:${booking._id}:created:admin`,
+    type:      'booking.created',
+    title:     'New booking received',
+    message:   `${req.user.name} booked "${service.title}".`,
+    bookingId: booking._id,
+  }).catch(() => {});
   return success(res, booking, 'Booking request submitted', 201);
 };
 

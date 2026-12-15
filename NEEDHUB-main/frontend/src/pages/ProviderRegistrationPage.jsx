@@ -33,17 +33,25 @@ export default function ProviderRegistrationForm({ onSubmittingChange }) {
   const [form, setForm] = useState(initialForm);
   const [categories, setCategories] = useState([]);
   const [categoryError, setCategoryError] = useState('');
+  const [catLoading, setCatLoading] = useState(true);
   const [touched, setTouched] = useState({});
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     let active = true;
+    setCatLoading(true);
     api.get('/categories')
-      .then(({ data }) => { if (active) setCategories(data.data); })
+      .then(({ data }) => {
+        if (!active) return;
+        const list = data.data || [];
+        setCategories(list);
+        if (!list.length) setCategoryError('No service categories are available yet. Please try again later.');
+      })
       .catch((error) => {
-        if (active) setCategoryError(error.response?.data?.message || 'Service categories could not be loaded');
-      });
+        if (active) setCategoryError(error.response?.data?.message || 'Service categories could not be loaded. Check your connection and refresh.');
+      })
+      .finally(() => { if (active) setCatLoading(false); });
     return () => { active = false; };
   }, []);
 
@@ -58,7 +66,8 @@ export default function ProviderRegistrationForm({ onSubmittingChange }) {
   const isValid = Object.values(errors).every((message) => !message)
     && Boolean(form.category)
     && form.termsAccepted
-    && !categoryError;
+    && !categoryError
+    && !catLoading;
   const update = (event) => {
     const { name, value, checked, type } = event.target;
     setForm((current) => ({ ...current, [name]: type === 'checkbox' ? checked : value }));
@@ -118,8 +127,8 @@ export default function ProviderRegistrationForm({ onSubmittingChange }) {
           {showError('password') && <small className="form-error">{errors.password}</small>}
         </label>
         <label htmlFor="provider-category">Service category
-          <select id="provider-category" name="category" required value={form.category} onChange={update} onBlur={() => setTouched((current) => ({ ...current, category: true }))} disabled={!categories.length || Boolean(categoryError)} aria-invalid={Boolean(showError('category'))}>
-            <option value="">Select a category</option>
+          <select id="provider-category" name="category" required value={form.category} onChange={update} onBlur={() => setTouched((current) => ({ ...current, category: true }))} disabled={catLoading || Boolean(categoryError)} aria-invalid={Boolean(showError('category'))}>
+            <option value="">{catLoading ? 'Loading categories…' : 'Select a category'}</option>
             {categories.map((category) => <option key={category._id} value={category.name}>{category.name}</option>)}
           </select>
           {showError('category') && <small className="form-error">{errors.category}</small>}

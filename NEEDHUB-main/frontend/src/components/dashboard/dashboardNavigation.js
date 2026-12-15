@@ -22,7 +22,7 @@ export const dashboardNavigation = {
   admin: [
     { group: 'Main', items: [{ label: 'Overview', icon: LayoutDashboard, section: 'Overview' }] },
     { group: 'Management', items: [{ label: 'Users', icon: Users, section: 'Users' }, { label: 'Providers', icon: ShieldCheck, section: 'Provider Verifications' }, { label: 'Listings', icon: Package, section: 'Listings' }, { label: 'Services', icon: Wrench, section: 'Services' }, { label: 'Bookings', icon: CalendarCheck, section: 'Bookings' }, { label: 'Payments', icon: CreditCard, section: 'Payments' }, { label: 'Reviews', icon: Star, section: 'Reviews' }, { label: 'Categories', icon: BriefcaseBusiness, section: 'Categories' }, { label: 'Locations', icon: MapPin, section: 'Locations' }] },
-    { group: 'Support', items: [{ label: 'Complaints', icon: Bell, section: 'Complaints' }, { label: 'Feedback moderation', icon: Star, section: 'Feedback Moderation' }, { label: 'Contact messages', icon: Mail, section: 'Contact Messages' }] },
+    { group: 'Support', items: [{ label: 'Complaints', icon: Bell, section: 'Complaints' }, { label: 'Feedback moderation', icon: Star, section: 'Feedback Moderation' }, { label: 'Contact messages', icon: Mail, section: 'Contact Messages' }, { label: 'Analytics', icon: Receipt, section: 'Analytics' }] },
     { group: 'Account', items: [{ label: 'My Profile', icon: UserRound, section: 'Profile' }, { label: 'Settings', icon: Settings, section: 'Settings' }] },
   ],
 };
